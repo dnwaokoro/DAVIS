@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Deep navy background -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#0A1628;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#132244;stop-opacity:1" />
+    </linearGradient>
+
+    <!-- Gold gradient (for the C) -->
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#C8963E;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#E8B94A;stop-opacity:1" />
+    </linearGradient>
+
+    <!-- Cream/pale yellow (matching reference) -->
+    <linearGradient id="creamGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#E8D5A8;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#F2E4C4;stop-opacity:1" />
+    </linearGradient>
+
+    <!-- Subtle grid pattern (blueprint/graph paper feel) -->
+    <pattern id="grid" x="0" y="0" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(232,213,168,0.04)" stroke-width="0.5"/>
+    </pattern>
+
+    <!-- Text shadow -->
+    <filter id="textShadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="1" dy="2" stdDeviation="2" flood-color="#000" flood-opacity="0.3"/>
+    </filter>
+  </defs>
+
+  <!-- App icon rounded square background -->
+  <rect x="0" y="0" width="512" height="512" rx="96" ry="96" fill="url(#bgGrad)"/>
+
+  <!-- Grid overlay -->
+  <rect x="0" y="0" width="512" height="512" rx="96" ry="96" fill="url(#grid)"/>
+
+  <!-- Central mark: S+C monogram styled as an architectural column with sound-wave fluting -->
+  <g transform="translate(256, 185)">
+
+    <!-- Column capital (top tiered element) -->
+    <rect x="-44" y="-110" width="88" height="7" rx="1" fill="url(#creamGrad)" opacity="0.25"/>
+    <rect x="-35" y="-103" width="70" height="5" rx="1" fill="url(#creamGrad)" opacity="0.2"/>
+
+    <!-- Column shaft with sound-wave fluting lines -->
+    <g opacity="0.25" stroke="url(#creamGrad)" stroke-width="1.5" fill="none" stroke-linecap="round">
+      <!-- Straight fluting lines (some) -->
+      <path d="M -20,-98 L -20,98"/>
+      <path d="M 20,-98 L 20,98"/>
+      <!-- Sound-wave distorted fluting lines -->
+      <path d="M -12,-98 L -14,-76 L -9,-60 L -15,-44 L -8,-28 L -12,-12 L -7,4 L -11,20 L -8,36 L -12,52 L -9,68 L -12,98"/>
+      <path d="M 0,-98 L 0,-78 L -6,-62 L 5,-46 L -3,-30 L 3,-14 L -5,2 L 2,18 L -4,34 L 3,50 L -3,66 L 0,98"/>
+      <path d="M 12,-98 L 14,-76 L 9,-60 L 15,-44 L 8,-28 L 12,-12 L 7,4 L 11,20 L 8,36 L 12,52 L 9,68 L 12,98"/>
+    </g>
+
+    <!-- Column base -->
+    <rect x="-35" y="98" width="70" height="5" rx="1" fill="url(#creamGrad)" opacity="0.2"/>
+    <rect x="-44" y="103" width="88" height="7" rx="1" fill="url(#creamGrad)" opacity="0.25"/>
+
+    <!-- C (gold, sits behind, offset right so it's visible) -->
+    <text x="20" y="0" text-anchor="middle" dominant-baseline="central"
+          font-family="Georgia, 'Times New Roman', Times, serif"
+          font-size="185" font-weight="700" fill="url(#goldGrad)" filter="url(#textShadow)" stroke="rgba(0,0,0,0.3)" stroke-width="1">C</text>
+
+    <!-- S (white, sits in front) -->
+    <text x="-15" y="0" text-anchor="middle" dominant-baseline="central"
+          font-family="Georgia, 'Times New Roman', Times, serif"
+          font-size="185" font-weight="700" fill="#FFFFFF" filter="url(#textShadow)">S</text>
+  </g>
+
+  <!-- App name — serif, all caps style -->
+  <text x="256" y="410" text-anchor="middle" font-family="Georgia, 'Times New Roman', Times, serif"
+        font-size="40" font-weight="700" fill="#FFFFFF" letter-spacing="5" filter="url(#textShadow)">SoundCite</text>
+
+  <!-- Subtitle -->
+  <text x="256" y="442" text-anchor="middle" font-family="Georgia, 'Times New Roman', Times, serif"
+        font-size="13" font-weight="400" fill="rgba(232,213,168,0.55)" letter-spacing="3">LEGAL CITATION REVIEW</text>
+</svg>

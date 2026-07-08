@@ -1,0 +1,51 @@
+"""SoundCite backend - Legal citation review API"""
+
+from sqlalchemy import Column, String, Integer, Float, Text, DateTime, ForeignKey, Boolean
+from sqlalchemy.orm import relationship
+from datetime import datetime, timezone
+
+from app.database import Base
+
+
+class Document(Base):
+    __tablename__ = "documents"
+
+    id = Column(String, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    size = Column(Integer, nullable=False)
+    file_type = Column(String, nullable=False)  # pdf, docx, txt
+    storage_path = Column(String, nullable=False)
+    upload_date = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    status = Column(String, default="uploaded")  # uploaded, processing, complete, error
+    text_content = Column(Text, nullable=True)  # Extracted text for analysis
+
+
+class Citation(Base):
+    __tablename__ = "citations"
+
+    id = Column(String, primary_key=True, index=True)
+    document_id = Column(String, ForeignKey("documents.id"), nullable=False)
+    raw_text = Column(String, nullable=False)
+    case_name = Column(String, nullable=False)
+    reporter = Column(String, nullable=True)
+    volume = Column(Integer, nullable=True)
+    page = Column(Integer, nullable=True)
+    year = Column(Integer, nullable=True)
+    court = Column(String, nullable=True)
+    formatted = Column(String, nullable=False)
+    formatting_issues = Column(Text, nullable=False, default="[]")  # JSON array
+    confidence = Column(Integer, nullable=False, default=50)
+    excerpt = Column(Text, nullable=True)
+    argument_context = Column(Text, nullable=True)
+    status = Column(String, default="unknown")  # verified, warning, error, unknown
+
+
+class KnowledgeEntry(Base):
+    __tablename__ = "knowledge_entries"
+
+    id = Column(String, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    category = Column(String, nullable=False)  # bluebook, procedure, formatting, general
+    content = Column(Text, nullable=False)
+    last_updated = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    is_pinned = Column(Boolean, default=False)

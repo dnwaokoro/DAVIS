@@ -1,0 +1,299 @@
+"""Document upload and management router"""
+import os
+import json
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
+from fastapi.responses import Response as FastAPIResponse
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Document, Citation
+from app.schemas import (
+    DocumentResponse,
+    DocumentListResponse,
+    AnalysisResponse,
+    CitationResponse,
+)
+from app.services.document_processor import save_uploaded_file, process_uploaded_file
+from app.services.citation_parser import extract_citations, extract_context_window
+from app.services.bluebook_checker import (
+    check_bluebook_formatting,
+    assess_confidence,
+    determine_status,
+)
+from app.utils.export import generate_markdown_report, generate_json_report
+
+router = APIRouter(prefix="/api/documents", tags=["documents"])
+
+
+@router.post("/upload", response_model=DocumentResponse)
+async def upload_document(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """Upload a legal document (PDF, DOCX, or TXT)."""
+    # Validate file type
+    allowed_types = {
+        "application/pdf": "pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+        "text/plain": "txt",
+    }
+
+    if file.content_type not in allowed_types:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type: {file.content_type}. Supported: PDF, DOCX, TXT",
+        )
+
+    file_type = allowed_types[file.content_type]
+
+    # Read file bytes
+    file_bytes = await file.read()
+    if len(file_bytes) > 50 * 1024 * 1024:  # 50MB limit
+        raise HTTPException(status_code=400, detail="File too large (max 50MB)")
+
+    # Save file
+    storage_path, file_id = save_uploaded_file(file_bytes, file.filename or "document", file_type)
+
+    # Extract text
+    try:
+        text_content = process_uploaded_file(storage_path, file_type)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to process document: {str(e)}")
+
+    # Create database record
+    document = Document(
+        id=file_id,
+        name=file.filename or "document",
+        size=len(file_bytes),
+        file_type=file_type,
+        storage_path=storage_path,
+        upload_date=datetime.now(timezone.utc),
+        status="uploaded",
+        text_content=text_content,
+    )
+    db.add(document)
+    db.commit()
+    db.refresh(document)
+
+    return _document_to_response(document, db)
+
+
+@router.get("", response_model=DocumentListResponse)
+async def list_documents(db: Session = Depends(get_db)):
+    """List all uploaded documents."""
+    documents = db.query(Document).order_by(Document.upload_date.desc()).all()
+    return DocumentListResponse(
+        documents=[_document_to_response(doc, db) for doc in documents]
+    )
+
+
+@router.get("/{document_id}", response_model=DocumentResponse)
+async def get_document(document_id: str, db: Session = Depends(get_db)):
+    """Get a document with its citations."""
+    document = db.query(Document).filter(Document.id == document_id).first()
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return _document_to_response(document, db)
+
+
+@router.post("/{document_id}/analyze", response_model=AnalysisResponse)
+async def analyze_document(document_id: str, db: Session = Depends(get_db)):
+    """Analyze citations in a document."""
+    document = db.query(Document).filter(Document.id == document_id).first()
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    if not document.text_content:
+        raise HTTPException(status_code=400, detail="No text content available for analysis")
+
+    # Update status to processing
+    document.status = "processing"
+    db.commit()
+
+    try:
+        # Extract citations
+        parsed_citations = extract_citations(document.text_content)
+
+        # Process each citation
+        citation_responses = []
+        for parsed in parsed_citations:
+            # Check formatting
+            formatted, formatting_issues = check_bluebook_formatting(parsed)
+
+            # Assess confidence
+            confidence = assess_confidence(parsed, formatting_issues)
+
+            # Determine status
+            status = determine_status(parsed, formatting_issues, confidence)
+
+            # Extract context
+            context = extract_context_window(document.text_content, parsed.raw_text)
+
+            # Create database record
+            citation_id = f"cit_{parsed.case_name[:20]}_{len(citation_responses)}"
+            citation = Citation(
+                id=citation_id,
+                document_id=document_id,
+                raw_text=parsed.raw_text,
+                case_name=parsed.case_name,
+                reporter=parsed.reporter,
+                volume=parsed.volume,
+                page=parsed.page,
+                year=parsed.year,
+                court=parsed.court,
+                formatted=formatted,
+                formatting_issues=json.dumps(formatting_issues),
+                confidence=confidence,
+                excerpt=context.get("excerpt"),
+                argument_context=context.get("argument_context"),
+                status=status,
+            )
+            db.add(citation)
+            citation_responses.append(CitationResponse(
+                id=citation_id,
+                raw_text=parsed.raw_text,
+                case_name=parsed.case_name,
+                reporter=parsed.reporter,
+                volume=parsed.volume,
+                page=parsed.page,
+                year=parsed.year,
+                court=parsed.court,
+                formatted=formatted,
+                formatting_issues=formatting_issues,
+                confidence=confidence,
+                excerpt=context.get("excerpt"),
+                argument_context=context.get("argument_context"),
+                status=status,
+            ))
+
+        # Update document status
+        document.status = "complete"
+        db.commit()
+
+        # Calculate stats
+        verified = sum(1 for c in citation_responses if c.status == "verified")
+        warnings = sum(1 for c in citation_responses if c.status == "warning")
+        errors = sum(1 for c in citation_responses if c.status == "error")
+
+        return AnalysisResponse(
+            document_id=document_id,
+            total_citations=len(citation_responses),
+            verified=verified,
+            warnings=warnings,
+            errors=errors,
+            citations=citation_responses,
+        )
+
+    except Exception as e:
+        document.status = "error"
+        db.commit()
+        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+
+
+@router.delete("/{document_id}")
+async def delete_document(document_id: str, db: Session = Depends(get_db)):
+    """Delete a document and its citations."""
+    document = db.query(Document).filter(Document.id == document_id).first()
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    # Delete associated citations
+    db.query(Citation).filter(Citation.document_id == document_id).delete()
+
+    # Delete file from disk
+    if os.path.exists(document.storage_path):
+        os.remove(document.storage_path)
+
+    db.delete(document)
+    db.commit()
+    return {"message": "Document deleted successfully"}
+
+
+@router.get("/{document_id}/export")
+async def export_report(
+    document_id: str,
+    format: str = Query("markdown", description="Export format: markdown or json"),
+    db: Session = Depends(get_db),
+):
+    """Export citation analysis as a report (Markdown or JSON)."""
+    document = db.query(Document).filter(Document.id == document_id).first()
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    if document.status != "complete":
+        raise HTTPException(status_code=400, detail="Document has not been analyzed yet")
+
+    # Build analysis response
+    doc_response = _document_to_response(document, db)
+    if not doc_response.citations:
+        raise HTTPException(status_code=400, detail="No citations found in document")
+
+    verified = sum(1 for c in doc_response.citations if c.status == "verified")
+    warnings = sum(1 for c in doc_response.citations if c.status == "warning")
+    errors = sum(1 for c in doc_response.citations if c.status == "error")
+
+    analysis = AnalysisResponse(
+        document_id=document_id,
+        total_citations=len(doc_response.citations),
+        verified=verified,
+        warnings=warnings,
+        errors=errors,
+        citations=doc_response.citations,
+    )
+
+    if format == "json":
+        content = generate_json_report(analysis, document.name)
+        media_type = "application/json"
+        filename = f"{document.name.rsplit('.', 1)[0]}_report.json"
+    else:
+        content = generate_markdown_report(analysis, document.name)
+        media_type = "text/markdown"
+        filename = f"{document.name.rsplit('.', 1)[0]}_report.md"
+
+    return FastAPIResponse(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+def _document_to_response(document: Document, db: Session) -> DocumentResponse:
+    """Convert a Document model to a DocumentResponse."""
+    citations = (
+        db.query(Citation)
+        .filter(Citation.document_id == document.id)
+        .order_by(Citation.id)
+        .all()
+    )
+
+    citation_responses = []
+    for cit in citations:
+        citation_responses.append(CitationResponse(
+            id=cit.id,
+            raw_text=cit.raw_text,
+            case_name=cit.case_name,
+            reporter=cit.reporter,
+            volume=cit.volume,
+            page=cit.page,
+            year=cit.year,
+            court=cit.court,
+            formatted=cit.formatted,
+            formatting_issues=json.loads(cit.formatting_issues),
+            confidence=cit.confidence,
+            excerpt=cit.excerpt,
+            argument_context=cit.argument_context,
+            status=cit.status,
+        ))
+
+    return DocumentResponse(
+        id=document.id,
+        name=document.name,
+        size=document.size,
+        type=document.file_type,
+        upload_date=document.upload_date,
+        status=document.status,
+        citations=citation_responses if citation_responses else None,
+    )

@@ -1,0 +1,66 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-brand-dark: #1a1a1a;
+  --color-brand-gold: #b48648;
+  --color-brand-gold-hover: #9c753b;
+  --color-brand-light: #f8f3eb;
+}
+
+@layer base {
+  html {
+    font-family: system-ui, -apple-system, sans-serif;
+    /* Smooth scrolling */
+    scroll-behavior: smooth;
+  }
+  
+  body {
+    background-color: #1a1a1a; /* Fallback */
+    color: #1a1a1a;
+  }
+
+  /* Custom scrollbar for inside our app frame */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #e5e7eb;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #d1d5db;
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-white border border-gray-100 rounded-2xl p-6
+           shadow-sm transition-all duration-200
+           hover:border-gray-200 hover:shadow-md;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2
+           bg-brand-gold hover:bg-brand-gold-hover text-white
+           font-semibold py-3 px-6 rounded-full shadow-lg shadow-brand-gold/20
+           transition-all duration-200;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2
+           bg-brand-dark hover:bg-black text-white
+           font-semibold py-3 px-6 rounded-full
+           transition-all duration-200;
+  }
+
+  .input-field {
+    @apply w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-brand-dark
+           placeholder:text-gray-400
+           focus:outline-none focus:ring-2 focus:ring-brand-gold focus:border-transparent
+           transition-all duration-200;
+  }
+}

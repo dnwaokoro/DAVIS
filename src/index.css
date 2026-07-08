@@ -1,0 +1,86 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-navy-900: #0A1628;
+  --color-navy-800: #0F1E36;
+  --color-navy-700: #132244;
+  --color-navy-600: #1A2A4A;
+  --color-navy-500: #2D4373;
+  --color-navy-400: #3D5A99;
+
+  --color-gold: #C8963E;
+  --color-gold-light: #E8B94A;
+  --color-gold-dark: #A67A2E;
+
+  --color-cream: #E8D5A8;
+  --color-cream-light: #F2E4C4;
+  --color-cream-dark: #D4BE8A;
+}
+
+/* ── SoundCite Brand Theme ── */
+@layer base {
+  html {
+    font-family: system-ui, -apple-system, sans-serif;
+    background-color: #0A1628;
+    color: #FFFFFF;
+  }
+
+  body {
+    background-image:
+      linear-gradient(rgba(232,213,168,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(232,213,168,0.04) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+
+  /* Smooth scrolling */
+  html {
+    scroll-behavior: smooth;
+  }
+
+  /* Custom scrollbar */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #0A1628;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #2D4373;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3D5A99;
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-navy-800 border border-navy-600 rounded-xl p-6
+           shadow-lg transition-all duration-200
+           hover:border-navy-500 hover:shadow-xl;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2
+           bg-gold hover:bg-gold-light text-navy-900
+           font-semibold py-3 px-6 rounded-lg
+           transition-all duration-200
+           focus:outline-none focus:ring-2 focus:ring-gold focus:ring-offset-2 focus:ring-offset-navy-900;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2
+           bg-navy-700 hover:bg-navy-600 text-cream
+           font-semibold py-3 px-6 rounded-lg border border-navy-500
+           transition-all duration-200
+           focus:outline-none focus:ring-2 focus:ring-gold focus:ring-offset-2 focus:ring-offset-navy-900;
+  }
+
+  .input-field {
+    @apply w-full bg-navy-900 border border-navy-600 rounded-lg px-4 py-3
+           placeholder:text-cream-dark
+           focus:outline-none focus:ring-2 focus:ring-gold focus:border-transparent
+           transition-all duration-200;
+  }
+}

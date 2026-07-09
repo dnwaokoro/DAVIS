@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Citation
 from app.schemas import CitationResponse
+from app.schemas import SupportCheckResult
 
 router = APIRouter(prefix="/api/citations", tags=["citations"])
 
@@ -63,6 +64,14 @@ async def update_citation_status(
 
 def _citation_to_response(citation: Citation) -> CitationResponse:
     """Convert a Citation model to a CitationResponse."""
+    support_check = None
+    if citation.support_level:
+        support_check = SupportCheckResult(
+            support_level=citation.support_level,
+            confidence=citation.support_confidence or 0,
+            explanation=citation.support_explanation or "",
+        )
+
     return CitationResponse(
         id=citation.id,
         raw_text=citation.raw_text,
@@ -78,4 +87,8 @@ def _citation_to_response(citation: Citation) -> CitationResponse:
         excerpt=citation.excerpt,
         argument_context=citation.argument_context,
         status=citation.status,
+        support_level=citation.support_level,
+        support_confidence=citation.support_confidence,
+        support_explanation=citation.support_explanation,
+        support_check=support_check,
     )

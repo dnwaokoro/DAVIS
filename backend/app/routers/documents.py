@@ -23,6 +23,8 @@ from app.services.bluebook_checker import (
     assess_confidence,
     determine_status,
 )
+from app.services.support_checker import check_citation_support, build_citation_details
+from app.schemas import SupportCheckResult
 from app.utils.export import generate_markdown_report, generate_json_report
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -119,6 +121,7 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
 
         # Process each citation
         citation_responses = []
+        support_confidences = []
         for parsed in parsed_citations:
             # Check formatting
             formatted, formatting_issues = check_bluebook_formatting(parsed)
@@ -131,6 +134,15 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
 
             # Extract context
             context = extract_context_window(document.text_content, parsed.raw_text)
+            arg_context = context.get("argument_context", "") or ""
+
+            # Check citation support via LLM
+            citation_details = build_citation_details(parsed)
+            support_result = await check_citation_support(
+                argument_context=arg_context,
+                citation_details=citation_details,
+            )
+            support_confidences.append(support_result["confidence"])
 
             # Create database record
             citation_id = f"cit_{parsed.case_name[:20]}_{len(citation_responses)}"
@@ -150,8 +162,18 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
                 excerpt=context.get("excerpt"),
                 argument_context=context.get("argument_context"),
                 status=status,
+                support_level=support_result["support_level"],
+                support_confidence=support_result["confidence"],
+                support_explanation=support_result["explanation"],
             )
             db.add(citation)
+
+            support_check = SupportCheckResult(
+                support_level=support_result["support_level"],
+                confidence=support_result["confidence"],
+                explanation=support_result["explanation"],
+            )
+
             citation_responses.append(CitationResponse(
                 id=citation_id,
                 raw_text=parsed.raw_text,
@@ -167,6 +189,10 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
                 excerpt=context.get("excerpt"),
                 argument_context=context.get("argument_context"),
                 status=status,
+                support_level=support_result["support_level"],
+                support_confidence=support_result["confidence"],
+                support_explanation=support_result["explanation"],
+                support_check=support_check,
             ))
 
         # Update document status
@@ -178,12 +204,33 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
         warnings = sum(1 for c in citation_responses if c.status == "warning")
         errors = sum(1 for c in citation_responses if c.status == "error")
 
+        # Validity score: average of formatting confidence across all citations
+        validity_score = int(sum(c.confidence for c in citation_responses) / len(citation_responses)) if citation_responses else 0
+
+        # Support score: average of LLM support confidence
+        support_score = int(sum(support_confidences) / len(support_confidences)) if support_confidences else 0
+
+        # Overall score: 50% validity + 50% support
+        overall_score = int((validity_score + support_score) / 2)
+
+        # Supported / unsupported counts
+        supported_citations = sum(1 for c in citation_responses if c.support_level == "supported")
+        unsupported_citations = sum(
+            1 for c in citation_responses
+            if c.support_level in ("weak", "misleading")
+        )
+
         return AnalysisResponse(
             document_id=document_id,
             total_citations=len(citation_responses),
             verified=verified,
             warnings=warnings,
             errors=errors,
+            validity_score=validity_score,
+            support_score=support_score,
+            overall_score=overall_score,
+            supported_citations=supported_citations,
+            unsupported_citations=unsupported_citations,
             citations=citation_responses,
         )
 
@@ -235,12 +282,34 @@ async def export_report(
     warnings = sum(1 for c in doc_response.citations if c.status == "warning")
     errors = sum(1 for c in doc_response.citations if c.status == "error")
 
+    # Validity score: average formatting confidence
+    validity_score = int(sum(c.confidence for c in doc_response.citations) / len(doc_response.citations)) if doc_response.citations else 0
+
+    # Support score: average LLM support confidence (exclude None)
+    support_confs = [c.support_confidence for c in doc_response.citations if c.support_confidence is not None]
+    support_score = int(sum(support_confs) / len(support_confs)) if support_confs else 0
+
+    # Overall: 50/50 blend
+    overall_score = int((validity_score + support_score) / 2)
+
+    # Supported/unsupported counts
+    supported_citations = sum(1 for c in doc_response.citations if c.support_level == "supported")
+    unsupported_citations = sum(
+        1 for c in doc_response.citations
+        if c.support_level in ("weak", "misleading")
+    )
+
     analysis = AnalysisResponse(
         document_id=document_id,
         total_citations=len(doc_response.citations),
         verified=verified,
         warnings=warnings,
         errors=errors,
+        validity_score=validity_score,
+        support_score=support_score,
+        overall_score=overall_score,
+        supported_citations=supported_citations,
+        unsupported_citations=unsupported_citations,
         citations=doc_response.citations,
     )
 
@@ -271,6 +340,14 @@ def _document_to_response(document: Document, db: Session) -> DocumentResponse:
 
     citation_responses = []
     for cit in citations:
+        support_check = None
+        if cit.support_level:
+            support_check = SupportCheckResult(
+                support_level=cit.support_level,
+                confidence=cit.support_confidence or 0,
+                explanation=cit.support_explanation or "",
+            )
+
         citation_responses.append(CitationResponse(
             id=cit.id,
             raw_text=cit.raw_text,
@@ -286,6 +363,10 @@ def _document_to_response(document: Document, db: Session) -> DocumentResponse:
             excerpt=cit.excerpt,
             argument_context=cit.argument_context,
             status=cit.status,
+            support_level=cit.support_level,
+            support_confidence=cit.support_confidence,
+            support_explanation=cit.support_explanation,
+            support_check=support_check,
         ))
 
     return DocumentResponse(

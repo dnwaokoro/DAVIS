@@ -7,3 +7,5 @@ uploads/
 *.egg-info/
 dist/
 build/
+venv/
+node_modules/

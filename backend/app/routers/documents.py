@@ -1,4 +1,5 @@
 """Document upload and management router"""
+import logging
 import os
 import json
 from datetime import datetime, timezone
@@ -24,10 +25,13 @@ from app.services.bluebook_checker import (
     determine_status,
 )
 from app.services.support_checker import check_citation_support, build_citation_details
+from app.services.case_verifier import verify_citations_exist
 from app.schemas import SupportCheckResult
 from app.utils.export import generate_markdown_report, generate_json_report
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
+
+logger = logging.getLogger(__name__)
 
 
 @router.post("/upload", response_model=DocumentResponse)
@@ -116,21 +120,70 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
     db.commit()
 
     try:
+        # Ensure new DB columns exist (one-time migration)
+        try:
+            from sqlalchemy import text
+            db.execute(text("ALTER TABLE citations ADD COLUMN existence_status VARCHAR"))
+        except Exception:
+            pass  # Column already exists
+        try:
+            from sqlalchemy import text
+            db.execute(text("ALTER TABLE citations ADD COLUMN existence_details TEXT"))
+        except Exception:
+            pass  # Column already exists
+
         # Extract citations
         parsed_citations = extract_citations(document.text_content)
+
+        # Verify case existence via CourtListener (batched, before the loop)
+        existence_results = await verify_citations_exist(parsed_citations)
+
+        # Remove stale citations from previous (possibly failed) analyses
+        db.query(Citation).filter(Citation.document_id == document_id).delete()
 
         # Process each citation
         citation_responses = []
         support_confidences = []
-        for parsed in parsed_citations:
+        for parsed, existence in zip(parsed_citations, existence_results):
             # Check formatting
             formatted, formatting_issues = check_bluebook_formatting(parsed)
 
             # Assess confidence
             confidence = assess_confidence(parsed, formatting_issues)
 
-            # Determine status
+            # Determine status from formatting
             status = determine_status(parsed, formatting_issues, confidence)
+
+            # --- Case existence override (anti-fabrication check) ---
+            # CourtListener results override formatting-based status:
+            #   not_found / invalid_reporter → error (case doesn't exist)
+            #   ambiguous → warning (needs human review)
+            #   verified → keep formatting-based status
+            #   skipped → keep formatting-based status (statutes, rules)
+            #   unable_to_verify → warning (API failure, not evidence of non-existence)
+            if existence.status in ("not_found", "invalid_reporter"):
+                status = "error"
+                confidence = max(0, confidence - 30)
+            elif existence.status == "ambiguous":
+                if status == "verified":
+                    status = "warning"
+                confidence = max(0, confidence - 10)
+            elif existence.status == "unable_to_verify":
+                if status == "verified":
+                    status = "warning"
+                confidence = max(0, confidence - 10)
+
+            # Build existence details for response (JSON-serializable cluster data)
+            existence_details = None
+            if existence.cluster is not None:
+                existence_details = {
+                    "case_name": existence.cluster.get("case_name"),
+                    "docket_number": existence.cluster.get("docket_number"),
+                    "date_decision": existence.cluster.get("date_decision"),
+                    "volume": existence.cluster.get("volume"),
+                    "page": existence.cluster.get("page"),
+                    "court": existence.cluster.get("court"),
+                }
 
             # Extract context
             context = extract_context_window(document.text_content, parsed.raw_text)
@@ -165,6 +218,8 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
                 support_level=support_result["support_level"],
                 support_confidence=support_result["confidence"],
                 support_explanation=support_result["explanation"],
+                existence_status=existence.status,
+                existence_details=json.dumps(existence_details) if existence_details else None,
             )
             db.add(citation)
 
@@ -193,6 +248,8 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
                 support_confidence=support_result["confidence"],
                 support_explanation=support_result["explanation"],
                 support_check=support_check,
+                existence_status=existence.status,
+                existence_details=existence_details,
             ))
 
         # Update document status
@@ -235,9 +292,18 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
         )
 
     except Exception as e:
-        document.status = "error"
-        db.commit()
-        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+        import traceback
+        tb = traceback.format_exc()
+        logger.error("Document analysis failed for %s:\n%s", document_id, tb)
+        try:
+            document.status = "error"
+            db.commit()
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}\n\nTraceback:\n{tb}")
 
 
 @router.delete("/{document_id}")

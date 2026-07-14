@@ -41,6 +41,8 @@ class Citation(Base):
     support_level = Column(String, nullable=True)  # supported, weak, misleading
     support_confidence = Column(Integer, nullable=True)  # 0-100
     support_explanation = Column(Text, nullable=True)  # plain-language reason
+    existence_status = Column(String, nullable=True)  # verified, not_found, invalid_reporter, ambiguous
+    existence_details = Column(Text, nullable=True)  # JSON: matched case data from CourtListener
 
 
 class KnowledgeEntry(Base):

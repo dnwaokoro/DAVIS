@@ -36,6 +36,8 @@ class CitationResponse(BaseModel):
     support_confidence: Optional[int] = None
     support_explanation: Optional[str] = None
     support_check: Optional[SupportCheckResult] = None  # full structured result
+    existence_status: Optional[str] = None  # verified, not_found, invalid_reporter, ambiguous, unable_to_verify
+    existence_details: Optional[dict] = None  # matched case data from CourtListener
 
     class Config:
         from_attributes = True

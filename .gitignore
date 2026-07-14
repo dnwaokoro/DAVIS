@@ -3,6 +3,8 @@ __pycache__/
 *.pyo
 .env
 soundcite.db
+backend/*.db
+.venv/
 uploads/
 *.egg-info/
 dist/

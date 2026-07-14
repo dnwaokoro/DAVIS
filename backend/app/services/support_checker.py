@@ -23,11 +23,11 @@ You will receive:
 3. OPTIONAL CASE EXCERPTS — text from the cited case itself (if available)
 
 Evaluate the citation and return ONLY a JSON object with this structure:
-{
+{{
   "support_level": "supported" | "weak" | "misleading",
   "confidence": <integer 0-100>,
   "explanation": "<short plain-language explanation>"
-}
+}}
 
 Definitions:
 - "supported": The case clearly supports the proposition or argument being made. The citation is used appropriately.
@@ -132,16 +132,25 @@ async def check_citation_support(
 
     # Parse the LLM response
     try:
-        content = result["choices"][0]["message"]["content"].strip()
-        # Try to extract JSON from the response
-        parsed = json.loads(content)
+        raw = result["choices"][0]["message"]["content"]
+        logger.info("LLM raw response: %r", raw)
+        # LLMs often wrap JSON in markdown code fences or add surrounding prose.
+        # Strip ```json ... ``` fences, then parse.
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.split("\n", 1)[-1]
+            cleaned = cleaned.rsplit("```", 1)[0]
+        cleaned = cleaned.strip()
+        logger.info("LLM cleaned response: %r", cleaned)
+        parsed = json.loads(cleaned)
+        logger.info("LLM parsed result: %r", parsed)
         return {
             "support_level": parsed.get("support_level", "weak"),
             "confidence": int(parsed.get("confidence", 50)),
             "explanation": parsed.get("explanation", "No explanation provided."),
         }
     except (KeyError, json.JSONDecodeError, ValueError) as e:
-        logger.error("Failed to parse LLM response: %s — content: %s", e, content)
+        logger.error("Failed to parse LLM response: %s — raw: %r", e, raw)
         return {
             "support_level": "weak",
             "confidence": 50,

@@ -103,13 +103,19 @@ async def verify_citations_exist(citations: List[ParsedCitation]) -> List[Existe
         # we send clean "Case, Vol Rep Page (Year)" strings, each should resolve
         # to exactly one volume_and_page result. Filter out pin_cite/paragraph
         # results to stay 1:1 with our input.
-        vp_results = [r for r in api_results if r.get("status") in (200, 404, 400, 300)]
-
-        for idx, item in enumerate(vp_results):
-            case_idx = batch_start + idx
+        # Iterate the full results list; only advance the citation counter
+        # for items that pass the status filter. This preserves the correct
+        # 1:1 mapping even when CourtListener returns extra results (pin_cite,
+        # paragraph) that we need to skip.
+        cit_idx = 0
+        for item in api_results:
+            if item.get("status") not in (200, 404, 400, 300):
+                continue
+            case_idx = batch_start + cit_idx
             if case_idx < len(case_citations):
                 original_idx = case_indices[case_idx]
                 results[original_idx] = _build_existence_result(item)
+                cit_idx += 1
 
     # Mark any unmatched case citations as unable_to_verify
     for i in range(len(results)):

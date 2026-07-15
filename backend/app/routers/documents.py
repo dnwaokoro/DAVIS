@@ -399,7 +399,7 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
                 db.rollback()
             except Exception:
                 pass
-        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}\n\nTraceback:\n{tb}")
+        raise HTTPException(status_code=500, detail="Analysis failed. Please try again or contact support.")
 
 
 @router.delete("/{document_id}")

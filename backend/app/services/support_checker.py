@@ -102,7 +102,7 @@ async def check_citation_support(
                         {"role": "user", "content": prompt},
                     ],
                     "temperature": 0.1,
-                    "max_tokens": 500,
+                    "max_tokens": 2400,
                 },
             )
             response.raise_for_status()
@@ -137,10 +137,17 @@ async def check_citation_support(
         # LLMs often wrap JSON in markdown code fences or add surrounding prose.
         # Strip ```json ... ``` fences, then parse.
         cleaned = raw.strip()
+        # Strip markdown code fences (```json ... ```)
         if cleaned.startswith("```"):
             cleaned = cleaned.split("\n", 1)[-1]
             cleaned = cleaned.rsplit("```", 1)[0]
         cleaned = cleaned.strip()
+        # LLMs often prepend chain-of-thought prose before the JSON.
+        # Extract the JSON object by finding the first { and last }.
+        brace_start = cleaned.rfind("{")
+        brace_end = cleaned.rfind("}")
+        if brace_start != -1 and brace_end != -1:
+            cleaned = cleaned[brace_start:brace_end + 1]
         logger.info("LLM cleaned response: %r", cleaned)
         parsed = json.loads(cleaned)
         logger.info("LLM parsed result: %r", parsed)

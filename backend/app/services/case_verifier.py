@@ -32,6 +32,16 @@ class ExistenceResult:
     cluster_count: int = 0  # total clusters returned (useful for ambiguous)
 
 
+@dataclass
+class RawCitationResult:
+    """A citation found by CourtListener in raw document text (not our regex)."""
+    status: str  # verified | not_found | invalid_reporter | ambiguous | unable_to_verify
+    raw_text: str  # the full citation context from the document
+    citation_text: str  # normalized citation string from CourtListener (e.g. "999 F.9d 1")
+    case_name: str  # extracted case name from cluster (e.g. "Smith v. Jones")
+    cluster: Optional[dict] = None
+
+
 async def verify_citations_exist(citations: List[ParsedCitation]) -> List[ExistenceResult]:
     """
     Verify whether citations actually exist in CourtListener's database.
@@ -154,6 +164,95 @@ def _build_existence_result(item: dict) -> ExistenceResult:
             status="unable_to_verify",
             citation_text=citation_text,
         )
+
+
+async def verify_document_text(
+    document_text: str, known_citation_texts: set
+) -> List[RawCitationResult]:
+    """
+    Send the full document text to CourtListener's citation-lookup endpoint
+    to catch citation-shaped text that our local regex missed (e.g., fake
+    reporters like 'F.9d').
+
+    Returns a list of RawCitationResult for citations found by Eyecite but
+    NOT in the `known_citation_texts` set (i.e., our regex already found them).
+    """
+    if not document_text or not known_citation_texts:
+        return []
+
+    # Send the full document text to CourtListener (up to 250 citations per call)
+    api_results = await _query_courtlistener(document_text)
+
+    if not api_results:
+        logger.info("CourtListener returned no results for full document text")
+        return []
+
+    orphans = []
+    for item in api_results:
+        status_code = item.get("status", 0)
+
+        # NOTE: CourtListener citation-lookup API returns type="" (empty), not "volume_and_page".
+        # We filter by status code instead — only process results with meaningful status.
+        if status_code not in (200, 404, 400, 300):
+            continue
+
+        citation_key = item.get("citation", "")
+        if not citation_key:
+            continue
+
+        # Skip if this citation was already found by our regex
+        if citation_key in known_citation_texts:
+            continue
+
+        # This is an orphan — CourtListener found it, our regex didn't
+        existence_status = _status_code_to_existence(status_code)
+
+        # Extract case name from cluster if available
+        clusters = item.get("clusters", [])
+        cluster = clusters[0] if clusters else None
+        case_name = cluster.get("case_name", "Unknown") if cluster else "Unknown"
+
+        # Try to find the raw text around this citation in the document
+        # (simple substring match — good enough for surfacing the finding)
+        raw_context = ""
+        for match_cite in [citation_key]:
+            idx = document_text.find(match_cite)
+            if idx != -1:
+                start = max(0, idx - 80)
+                end = min(len(document_text), idx + len(match_cite) + 80)
+                raw_context = document_text[start:end]
+                break
+
+        orphans.append(RawCitationResult(
+            status=existence_status,
+            raw_text=raw_context,
+            citation_text=citation_key,
+            case_name=case_name,
+            cluster=cluster,
+        ))
+
+    if orphans:
+        logger.info(
+            "Found %d orphan citations via full-text CourtListener check", len(orphans)
+        )
+        for o in orphans:
+            logger.info(
+                "  Orphan: status=%s, citation=%s, case=%s",
+                o.status, o.citation_text, o.case_name,
+            )
+
+    return orphans
+
+
+def _status_code_to_existence(status_code: int) -> str:
+    """Map a CourtListener HTTP status code to an existence status string."""
+    mapping = {
+        200: "verified",
+        404: "not_found",
+        400: "invalid_reporter",
+        300: "ambiguous",
+    }
+    return mapping.get(status_code, "unable_to_verify")
 
 
 async def _query_courtlistener(text: str, attempt: int = 0) -> list:

@@ -25,7 +25,7 @@ from app.services.bluebook_checker import (
     determine_status,
 )
 from app.services.support_checker import check_citation_support, build_citation_details
-from app.services.case_verifier import verify_citations_exist
+from app.services.case_verifier import verify_citations_exist, verify_document_text
 from app.schemas import SupportCheckResult
 from app.utils.export import generate_markdown_report, generate_json_report
 
@@ -138,6 +138,14 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
         # Verify case existence via CourtListener (batched, before the loop)
         existence_results = await verify_citations_exist(parsed_citations)
 
+        # Build set of known citation strings ("Vol Rep Page") so we can find
+        # orphans — citations CourtListener found that our regex missed.
+        known_citation_texts = {
+            f"{c.volume} {c.reporter} {c.page}"
+            for c in parsed_citations
+            if c.reporter and c.volume and c.page
+        }
+
         # Remove stale citations from previous (possibly failed) analyses
         db.query(Citation).filter(Citation.document_id == document_id).delete()
 
@@ -176,13 +184,19 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
             # Build existence details for response (JSON-serializable cluster data)
             existence_details = None
             if existence.cluster is not None:
+                cl = existence.cluster
+                # volume/reporter/page are nested inside cluster["citations"][0], not at top level
+                cite_data = cl.get("citations", [{}])[0] if cl.get("citations") else {}
                 existence_details = {
-                    "case_name": existence.cluster.get("case_name"),
-                    "docket_number": existence.cluster.get("docket_number"),
-                    "date_decision": existence.cluster.get("date_decision"),
-                    "volume": existence.cluster.get("volume"),
-                    "page": existence.cluster.get("page"),
-                    "court": existence.cluster.get("court"),
+                    "case_name": cl.get("case_name"),
+                    "case_name_short": cl.get("case_name_short"),
+                    "docket_number": cl.get("docket_id"),
+                    "date_decision": cl.get("date_filed"),
+                    "volume": cite_data.get("volume"),
+                    "reporter": cite_data.get("reporter"),
+                    "page": cite_data.get("page"),
+                    "court": cl.get("court"),
+                    "absolute_url": cl.get("absolute_url"),
                 }
 
             # Extract context
@@ -198,7 +212,7 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
             support_confidences.append(support_result["confidence"])
 
             # Create database record
-            citation_id = f"cit_{parsed.case_name[:20]}_{len(citation_responses)}"
+            citation_id = f"cit_{document_id[:8]}_{len(citation_responses)}"
             citation = Citation(
                 id=citation_id,
                 document_id=document_id,
@@ -250,6 +264,88 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
                 support_check=support_check,
                 existence_status=existence.status,
                 existence_details=existence_details,
+            ))
+
+        # --- Catch citation-shaped text the regex missed (anti-fabrication net) ---
+        orphans = await verify_document_text(document.text_content, known_citation_texts)
+        for orphan in orphans:
+            orphan_status = "error"
+            orphan_confidence = 30
+            if orphan.status == "verified":
+                orphan_status = "warning"  # real case our regex missed — flag for review
+                orphan_confidence = 70
+            elif orphan.status == "not_found":
+                orphan_status = "error"
+                orphan_confidence = 10
+            elif orphan.status == "invalid_reporter":
+                orphan_status = "error"
+                orphan_confidence = 5
+            elif orphan.status == "ambiguous":
+                orphan_status = "warning"
+                orphan_confidence = 50
+
+            # Build existence details for orphan
+            orphan_existence_details = None
+            if orphan.cluster is not None:
+                oc = orphan.cluster
+                ocite = oc.get("citations", [{}])[0] if oc.get("citations") else {}
+                orphan_existence_details = {
+                    "case_name": oc.get("case_name"),
+                    "volume": ocite.get("volume"),
+                    "reporter": ocite.get("reporter"),
+                    "page": ocite.get("page"),
+                    "absolute_url": oc.get("absolute_url"),
+                }
+
+            orphan_citation_id = f"cit_orphan_{document_id[:8]}_{len(citation_responses)}"
+            db.add(Citation(
+                id=orphan_citation_id,
+                document_id=document_id,
+                raw_text=orphan.raw_text,
+                case_name=orphan.case_name,
+                reporter=None,
+                volume=None,
+                page=None,
+                year=None,
+                court=None,
+                formatted=None,
+                formatting_issues=json.dumps([
+                    "citation not matched by local parser — found by CourtListener Eyecite"
+                ]),
+                confidence=orphan_confidence,
+                excerpt=orphan.raw_text[:500] if orphan.raw_text else None,
+                argument_context=None,
+                status=orphan_status,
+                support_level=None,
+                support_confidence=None,
+                support_explanation=None,
+                existence_status=orphan.status,
+                existence_details=json.dumps(orphan_existence_details) if orphan_existence_details else None,
+            ))
+
+            citation_responses.append(CitationResponse(
+                id=orphan_citation_id,
+                raw_text=orphan.raw_text,
+                case_name=orphan.case_name,
+                reporter=None,
+                volume=None,
+                page=None,
+                year=None,
+                court=None,
+                formatted=None,
+                formatting_issues=[
+                    "citation not matched by local parser — found by CourtListener Eyecite"
+                ],
+                confidence=orphan_confidence,
+                excerpt=orphan.raw_text[:500] if orphan.raw_text else None,
+                argument_context=None,
+                status=orphan_status,
+                support_level=None,
+                support_confidence=None,
+                support_explanation=None,
+                support_check=None,
+                existence_status=orphan.status,
+                existence_details=orphan_existence_details,
             ))
 
         # Update document status
@@ -433,6 +529,8 @@ def _document_to_response(document: Document, db: Session) -> DocumentResponse:
             support_confidence=cit.support_confidence,
             support_explanation=cit.support_explanation,
             support_check=support_check,
+            existence_status=cit.existence_status,
+            existence_details=json.loads(cit.existence_details) if cit.existence_details else None,
         ))
 
     return DocumentResponse(

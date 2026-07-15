@@ -38,6 +38,11 @@ class Citation(Base):
     excerpt = Column(Text, nullable=True)
     argument_context = Column(Text, nullable=True)
     status = Column(String, default="unknown")  # verified, warning, error, unknown
+    support_level = Column(String, nullable=True)  # supported, weak, misleading
+    support_confidence = Column(Integer, nullable=True)  # 0-100
+    support_explanation = Column(Text, nullable=True)  # plain-language reason
+    existence_status = Column(String, nullable=True)  # verified, not_found, invalid_reporter, ambiguous
+    existence_details = Column(Text, nullable=True)  # JSON: matched case data from CourtListener
 
 
 class KnowledgeEntry(Base):

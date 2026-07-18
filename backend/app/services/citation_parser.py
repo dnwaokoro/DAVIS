@@ -245,9 +245,22 @@ class ParsedCitation:
     pin_cite: Optional[str] = None
 
 
+def _clean_case_name(value: str) -> str:
+    """Trim sentence context and citation signals from a regex case-name match."""
+    normalized = re.sub(r'\s+', ' ', value).strip()
+    sentence_parts = re.split(r'(?<!v\.)(?<=[.!?])\s+(?=[A-Z])', normalized)
+    case_name = sentence_parts[-1]
+    return re.sub(
+        r'^(?:See(?: also)?|But see|Cf\.|Accord|Compare|But compare|E\.g\.,?)\s+',
+        '',
+        case_name,
+        flags=re.IGNORECASE,
+    ).strip()
+
+
 def extract_citations(text: str) -> List[ParsedCitation]:
     """Extract legal citations from document text using regex patterns."""
-    citations = []
+    citations: list[tuple[int, ParsedCitation]] = []
 
     # Pattern 1: Standard case citation: Case Name, Volume Reporter Page (Year)
     # e.g., "Roe v. Wade, 410 U.S. 113 (1973)"
@@ -261,21 +274,21 @@ def extract_citations(text: str) -> List[ParsedCitation]:
     )
 
     for match in pattern_standard.finditer(text):
-        case_name = match.group(1).strip()
-        # Clean up excessive whitespace
-        case_name = re.sub(r'\s+', ' ', case_name)
-        # Remove leading signal words
-        case_name = re.sub(r'^(See|But see|Cf\.\s+|Accord|Compare|But compare)\s+', '', case_name)
+        case_name = _clean_case_name(match.group(1))
+        raw_text = f"{case_name}, {match.group(2)} {match.group(3)} {match.group(4)}"
+        if match.group(5):
+            raw_text += f", at {match.group(5)}"
+        raw_text += f" ({match.group(6)})"
 
-        citations.append(ParsedCitation(
-            raw_text=match.group(0),
+        citations.append((match.start(), ParsedCitation(
+            raw_text=raw_text,
             case_name=case_name,
             volume=int(match.group(2)),
             reporter=match.group(3),
             page=int(match.group(4)),
             pin_cite=match.group(5),
             year=int(match.group(6)),
-        ))
+        )))
 
     # Pattern 2: Case without year: Case Name, Volume Reporter Page
     pattern_no_year = re.compile(
@@ -288,14 +301,14 @@ def extract_citations(text: str) -> List[ParsedCitation]:
     )
 
     for match in pattern_no_year.finditer(text):
-        case_name = match.group(1).strip()
-        case_name = re.sub(r'\s+', ' ', case_name)
-        case_name = re.sub(r'^(See|But see|Cf\.\s+|Accord|Compare|But compare)\s+', '', case_name)
+        case_name = _clean_case_name(match.group(1))
 
         # Skip if already captured by pattern 1
-        raw = match.group(0)
-        if not any(c.raw_text.startswith(raw) for c in citations):
-            citations.append(ParsedCitation(
+        raw = f"{case_name}, {match.group(2)} {match.group(3)} {match.group(4)}"
+        if match.group(5):
+            raw += f", at {match.group(5)}"
+        if not any(citation.raw_text.startswith(raw) for _, citation in citations):
+            citations.append((match.start(), ParsedCitation(
                 raw_text=raw,
                 case_name=case_name,
                 volume=int(match.group(2)),
@@ -303,7 +316,7 @@ def extract_citations(text: str) -> List[ParsedCitation]:
                 page=int(match.group(4)),
                 pin_cite=match.group(5),
                 year=None,
-            ))
+            )))
 
     # Pattern 3: Statutory citations (e.g., "42 U.S.C. § 1983")
     pattern_statute = re.compile(
@@ -311,14 +324,14 @@ def extract_citations(text: str) -> List[ParsedCitation]:
     )
 
     for match in pattern_statute.finditer(text):
-        citations.append(ParsedCitation(
+        citations.append((match.start(), ParsedCitation(
             raw_text=match.group(0),
             case_name=f"{match.group(1)} U.S.C. § {match.group(3)}",
             reporter="U.S.C.",
             volume=int(match.group(1)),
             page=None,
             year=None,
-        ))
+        )))
 
     # Pattern 4: Federal Rules (e.g., "Fed. R. Civ. P. 12(b)(6)")
     pattern_rule = re.compile(
@@ -326,22 +339,22 @@ def extract_citations(text: str) -> List[ParsedCitation]:
     )
 
     for match in pattern_rule.finditer(text):
-        citations.append(ParsedCitation(
+        citations.append((match.start(), ParsedCitation(
             raw_text=match.group(0),
             case_name=match.group(0),
             reporter=None,
             volume=None,
             page=None,
             year=None,
-        ))
+        )))
 
     # Deduplicate by raw_text
     seen = set()
     unique_citations = []
-    for c in citations:
-        if c.raw_text not in seen:
-            seen.add(c.raw_text)
-            unique_citations.append(c)
+    for _, citation in sorted(citations, key=lambda item: item[0]):
+        if citation.raw_text not in seen:
+            seen.add(citation.raw_text)
+            unique_citations.append(citation)
 
     return unique_citations
 
@@ -360,10 +373,13 @@ def extract_context_window(text: str, citation_raw: str, window_chars: int = 200
     excerpt = re.sub(r'\s+', ' ', excerpt)
 
     # Try to identify the sentence containing the citation
-    sentences = re.split(r'(?<=[.!?])\s+', excerpt)
+    sentences = re.split(
+        r'(?<!v\.)(?<!Fed\.)(?<!R\.)(?<!Civ\.)(?<!Crim\.)(?<!U\.S\.)(?<=[.!?])\s+(?=[A-Z])',
+        excerpt,
+    )
     citation_sentence = None
     for s in sentences:
-        if citation_raw[:30] in s or any(word in s for word in citation_raw.split()[:3]):
+        if citation_raw in s:
             citation_sentence = s
             break
 

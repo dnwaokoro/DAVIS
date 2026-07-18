@@ -14,6 +14,21 @@ export interface Citation {
   excerpt?: string;
   argumentContext?: string;
   status: 'verified' | 'warning' | 'error' | 'unknown';
+  supportLevel?: 'supported' | 'weak' | 'misleading';
+  supportConfidence?: number;
+  supportExplanation?: string;
+  existenceStatus?: 'verified' | 'not_found' | 'invalid_reporter' | 'ambiguous' | 'unable_to_verify' | 'skipped';
+  existenceDetails?: {
+    caseName?: string;
+    caseNameShort?: string;
+    docketNumber?: string;
+    dateDecision?: string;
+    volume?: number;
+    reporter?: string;
+    page?: number;
+    court?: string;
+    absoluteUrl?: string;
+  };
 }
 
 export interface KnowledgeEntry {

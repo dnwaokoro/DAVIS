@@ -67,9 +67,9 @@ try:
         if not existing:
             db.add(KnowledgeEntry(**entry))
     db.commit()
-    print(f"✓ Seeded {len(seed_entries)} knowledge entries")
+    print(f"Seeded {len(seed_entries)} knowledge entries")
 except Exception as e:
     db.rollback()
-    print(f"✗ Failed to seed: {e}")
+    print(f"Failed to seed: {e}")
 finally:
     db.close()

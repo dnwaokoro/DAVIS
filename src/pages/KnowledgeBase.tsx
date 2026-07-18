@@ -1,19 +1,37 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import KnowledgeCard from '../components/KnowledgeCard';
-import { Search, Filter, BookOpen } from 'lucide-react';
-// (Keep your mockKnowledgeBase array exactly as it was)
+import { Search, Filter } from 'lucide-react';
 import type { KnowledgeEntry } from '../types';
-
-const mockKnowledgeBase: KnowledgeEntry[] = [
-  { id: '1', title: 'Bluebook Rule 10', category: 'bluebook', content: 'A basic citation consists of...', lastUpdated: '2024-03-15', isPinned: true },
-  { id: '2', title: 'Pin Citing', category: 'formatting', content: 'When a particular point...', lastUpdated: '2024-02-20', isPinned: true },
-];
+import { listKnowledgeEntries } from '../services/api';
 
 const KnowledgeBase: React.FC = () => {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const filtered = mockKnowledgeBase.filter(entry => {
+  useEffect(() => {
+    let active = true;
+    listKnowledgeEntries()
+      .then((knowledgeEntries) => {
+        if (active) setEntries(knowledgeEntries);
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setError(loadError instanceof Error ? loadError.message : 'The knowledge bank could not be loaded.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filtered = entries.filter(entry => {
     const matchesSearch = entry.title.toLowerCase().includes(search.toLowerCase()) || entry.content.toLowerCase().includes(search.toLowerCase());
     const matchesCategory = categoryFilter === 'all' || entry.category === categoryFilter;
     return matchesSearch && matchesCategory;
@@ -64,10 +82,21 @@ const KnowledgeBase: React.FC = () => {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 pb-10">
-        {filtered.map((entry) => (
+        {!loading && !error && filtered.map((entry) => (
           <KnowledgeCard key={entry.id} entry={entry} />
         ))}
       </div>
+      {loading && <p className="py-16 text-center text-gray-500">Loading knowledge bank...</p>}
+      {error && (
+        <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-center text-sm text-red-700" role="alert">
+          {error}
+        </p>
+      )}
+      {!loading && !error && filtered.length === 0 && (
+        <p className="py-16 text-center text-gray-500">
+          {entries.length === 0 ? 'The knowledge bank is empty. Run the backend seed script to add the starter rules.' : 'No entries match these filters.'}
+        </p>
+      )}
     </div>
   );
 };

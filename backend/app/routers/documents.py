@@ -308,7 +308,7 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
                 page=None,
                 year=None,
                 court=None,
-                formatted=None,
+                formatted=orphan.raw_text,
                 formatting_issues=json.dumps([
                     "citation not matched by local parser — found by CourtListener Eyecite"
                 ]),
@@ -332,7 +332,7 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
                 page=None,
                 year=None,
                 court=None,
-                formatted=None,
+                formatted=orphan.raw_text,
                 formatting_issues=[
                     "citation not matched by local parser — found by CourtListener Eyecite"
                 ],

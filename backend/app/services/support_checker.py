@@ -72,6 +72,13 @@ async def check_citation_support(
     Returns:
         Dict with keys: support_level, confidence, explanation
     """
+    if not settings.LLM_API_KEY.strip():
+        return {
+            "support_level": "weak",
+            "confidence": 0,
+            "explanation": "Argument support analysis is unavailable until an LLM API key is configured.",
+        }
+
     # Build the prompt
     citation_str = json.dumps(citation_details, indent=2)
 

@@ -1,13 +1,33 @@
-__pycache__/
-*.pyc
-*.pyo
+# Local environment files
 .env
+.env.*
+!.env.example
+
+# JavaScript dependencies and output
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Python environments, caches, and output
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+
+# Application runtime data
 soundcite.db
 backend/*.db
-.venv/
+*.db-journal
 uploads/
-*.egg-info/
-dist/
-build/
-venv/
-node_modules/
+
+# Editor and operating-system metadata
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

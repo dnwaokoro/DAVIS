@@ -3,28 +3,63 @@ import { useLocation } from 'react-router-dom';
 import CitationCard from '../components/CitationCard';
 import DocumentUploader from '../components/DocumentUploader';
 import type { Citation } from '../types';
-import { mockCitations, analyzeDocument } from '../services/mockAiService';
+import {
+  downloadAnalysisReport,
+  reanalyzeDocument,
+  uploadAndAnalyzeDocument,
+} from '../services/api';
 import { FileText, TriangleAlert, CheckCircle, XCircle, Filter, Download, RefreshCw } from 'lucide-react';
 
 const Review: React.FC = () => {
   const location = useLocation();
-  const state = location.state as { citations?: Citation[], fileName?: string } | null;
+  const state = location.state as { citations?: Citation[], fileName?: string, documentId?: string } | null;
   
   const [citations, setCitations] = useState<Citation[]>(state?.citations || []);
   const [fileName, setFileName] = useState<string>(state?.fileName || '');
+  const [documentId, setDocumentId] = useState<string>(state?.documentId || '');
+  const [analysisComplete, setAnalysisComplete] = useState(Boolean(state?.citations));
   const [isProcessing, setIsProcessing] = useState(false);
   const [filter, setFilter] = useState<'all' | 'verified' | 'warning' | 'error'>('all');
+  const [error, setError] = useState('');
 
   const handleUpload = async (file: File) => {
     setIsProcessing(true);
     setFileName(file.name);
+    setAnalysisComplete(false);
+    setError('');
     try {
-      const extractedCitations = await analyzeDocument(file);
-      setCitations(extractedCitations);
-    } catch (error) {
-      console.error("Failed to process document", error);
+      const result = await uploadAndAnalyzeDocument(file);
+      setDocumentId(result.documentId);
+      setCitations(result.citations);
+      setAnalysisComplete(true);
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : 'The document could not be analyzed.');
     } finally {
       setIsProcessing(false);
+    }
+  };
+
+  const handleReanalyze = async () => {
+    if (!documentId) return;
+    setIsProcessing(true);
+    setError('');
+    try {
+      const result = await reanalyzeDocument(documentId);
+      setCitations(result.citations);
+    } catch (reanalyzeError) {
+      setError(reanalyzeError instanceof Error ? reanalyzeError.message : 'The document could not be re-analyzed.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleExport = async () => {
+    if (!documentId) return;
+    setError('');
+    try {
+      await downloadAnalysisReport(documentId);
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : 'The report could not be exported.');
     }
   };
 
@@ -40,13 +75,18 @@ const Review: React.FC = () => {
   };
 
   // If no document is uploaded, show the uploader screen
-  if (citations.length === 0) {
+  if (!analysisComplete) {
     return (
       <div className="flex flex-col items-center justify-center h-full px-10 py-20 text-center">
         <h2 className="font-serif text-3xl font-bold text-brand-dark mb-4">Upload a Document to Begin</h2>
         <p className="text-gray-500 mb-10 max-w-md">Upload your legal brief or memorandum to automatically extract and analyze citations.</p>
         <div className="w-full max-w-2xl">
           <DocumentUploader onUpload={handleUpload} processing={isProcessing} />
+          {error && (
+            <p className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
+              {error}
+            </p>
+          )}
         </div>
       </div>
     );
@@ -61,16 +101,30 @@ const Review: React.FC = () => {
           <p className="mt-1 text-gray-500">Analyzing <span className="font-medium text-brand-dark">{fileName}</span></p>
         </div>
         <div className="flex items-center gap-3">
-          <button className="btn-secondary px-4 py-2 text-sm bg-white border border-gray-200 text-brand-dark hover:bg-gray-50">
+          <button
+            onClick={handleReanalyze}
+            disabled={isProcessing || !documentId}
+            className="btn-secondary px-4 py-2 text-sm bg-white border border-gray-200 text-brand-dark hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
             <RefreshCw className="h-4 w-4" />
-            Re-analyze
+            {isProcessing ? 'Analyzing...' : 'Re-analyze'}
           </button>
-          <button className="btn-primary px-4 py-2 text-sm">
+          <button
+            onClick={handleExport}
+            disabled={!documentId}
+            className="btn-primary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+          >
             <Download className="h-4 w-4" />
             Export Report
           </button>
         </div>
       </div>
+
+      {error && (
+        <p className="mb-6 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
+          {error}
+        </p>
+      )}
 
       {/* Stats Bar */}
       <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4">

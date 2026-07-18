@@ -36,6 +36,10 @@ const CitationCard: React.FC<CitationCardProps> = ({ citation }) => {
 
   const config = statusConfig[citation.status];
   const StatusIcon = config.icon;
+  const authorityPath = citation.existenceDetails?.absoluteUrl;
+  const authorityUrl = authorityPath
+    ? authorityPath.startsWith('http') ? authorityPath : `https://www.courtlistener.com${authorityPath}`
+    : undefined;
 
   return (
     <div className="card group relative">
@@ -76,6 +80,41 @@ const CitationCard: React.FC<CitationCardProps> = ({ citation }) => {
               <li key={i}>{issue}</li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {(citation.existenceStatus || citation.supportLevel) && (
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {citation.existenceStatus && (
+            <div className="rounded-lg border border-gray-100 bg-gray-50 p-3">
+              <p className="text-xs font-bold uppercase tracking-wide text-gray-400">Authority check</p>
+              <div className="mt-1 flex items-center justify-between gap-3 text-sm text-gray-700">
+                <span className="capitalize">{citation.existenceStatus.replaceAll('_', ' ')}</span>
+                {authorityUrl && (
+                  <a
+                    href={authorityUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-brand-gold hover:underline"
+                  >
+                    Source <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+          {citation.supportLevel && (
+            <div className="rounded-lg border border-gray-100 bg-gray-50 p-3">
+              <p className="text-xs font-bold uppercase tracking-wide text-gray-400">Argument support</p>
+              <p className="mt-1 text-sm capitalize text-gray-700">
+                {citation.supportLevel}
+                {citation.supportConfidence !== undefined && ` · ${citation.supportConfidence}% confidence`}
+              </p>
+              {citation.supportExplanation && (
+                <p className="mt-1 text-xs leading-relaxed text-gray-500">{citation.supportExplanation}</p>
+              )}
+            </div>
+          )}
         </div>
       )}
 

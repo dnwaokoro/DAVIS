@@ -70,6 +70,12 @@ async def verify_citations_exist(citations: List[ParsedCitation]) -> List[Existe
         logger.info("No case citations to verify via CourtListener")
         return results
 
+    if not settings.COURTLISTENER_API_TOKEN.strip():
+        logger.info("CourtListener verification skipped because no API token is configured")
+        for case_index in case_indices:
+            results[case_index] = ExistenceResult(status="unable_to_verify")
+        return results
+
     # Build clean citation strings for CourtListener.
     # raw_text often contains full sentences from the regex match — sending
     # those confuses Eyecite (which may find a different count of citations).
@@ -183,7 +189,7 @@ async def verify_document_text(
     Returns a list of RawCitationResult for citations found by Eyecite but
     NOT in the `known_citation_texts` set (i.e., our regex already found them).
     """
-    if not document_text or not known_citation_texts:
+    if not document_text or not known_citation_texts or not settings.COURTLISTENER_API_TOKEN.strip():
         return []
 
     # Send the full document text to CourtListener (up to 250 citations per call)

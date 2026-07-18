@@ -1,194 +1,229 @@
-import React, { useState } from 'react';
-import { useLocation } from 'react-router-dom';
-import CitationCard from '../components/CitationCard';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  BookOpen,
+  Clock3,
+  Download,
+  FileSearch,
+  FileText,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 import DocumentUploader from '../components/DocumentUploader';
-import type { Citation } from '../types';
+import ReviewCandidateCard from '../components/ReviewCandidateCard';
 import {
   downloadAnalysisReport,
+  getDocumentReview,
   reanalyzeDocument,
+  updateReviewCandidate,
   uploadAndAnalyzeDocument,
 } from '../services/api';
-import { FileText, TriangleAlert, CheckCircle, XCircle, Filter, Download, RefreshCw } from 'lucide-react';
+import type { AnalysisResult, ReviewStatus } from '../types';
+
+const formatDuration = (minutes: number) => {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return hours ? `${hours}h ${remainder}m` : `${remainder}m`;
+};
 
 const Review: React.FC = () => {
-  const location = useLocation();
-  const state = location.state as { citations?: Citation[], fileName?: string, documentId?: string } | null;
-  
-  const [citations, setCitations] = useState<Citation[]>(state?.citations || []);
-  const [fileName, setFileName] = useState<string>(state?.fileName || '');
-  const [documentId, setDocumentId] = useState<string>(state?.documentId || '');
-  const [analysisComplete, setAnalysisComplete] = useState(Boolean(state?.citations));
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [filter, setFilter] = useState<'all' | 'verified' | 'warning' | 'error'>('all');
   const [error, setError] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | ReviewStatus>('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const requestedDocumentId = searchParams.get('document');
+
+  useEffect(() => {
+    if (!requestedDocumentId) {
+      if (analysis) setAnalysis(null);
+      return;
+    }
+    if (analysis?.documentId === requestedDocumentId) return;
+    setIsProcessing(true);
+    getDocumentReview(requestedDocumentId)
+      .then(setAnalysis)
+      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : 'The review could not be loaded.'))
+      .finally(() => setIsProcessing(false));
+  }, [analysis, requestedDocumentId]);
 
   const handleUpload = async (file: File) => {
     setIsProcessing(true);
-    setFileName(file.name);
-    setAnalysisComplete(false);
     setError('');
     try {
       const result = await uploadAndAnalyzeDocument(file);
-      setDocumentId(result.documentId);
-      setCitations(result.citations);
-      setAnalysisComplete(true);
+      setAnalysis(result);
+      setSearchParams({ document: result.documentId }, { replace: true });
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : 'The document could not be analyzed.');
+      setError(uploadError instanceof Error ? uploadError.message : 'The document could not be reviewed.');
     } finally {
       setIsProcessing(false);
     }
   };
 
   const handleReanalyze = async () => {
-    if (!documentId) return;
+    if (!analysis) return;
     setIsProcessing(true);
     setError('');
     try {
-      const result = await reanalyzeDocument(documentId);
-      setCitations(result.citations);
+      setAnalysis(await reanalyzeDocument(analysis.documentId));
     } catch (reanalyzeError) {
-      setError(reanalyzeError instanceof Error ? reanalyzeError.message : 'The document could not be re-analyzed.');
+      setError(reanalyzeError instanceof Error ? reanalyzeError.message : 'The document could not be re-reviewed.');
     } finally {
       setIsProcessing(false);
     }
   };
 
-  const handleExport = async () => {
-    if (!documentId) return;
-    setError('');
+  const handleCandidateUpdate = async (
+    candidateId: string,
+    update: { status?: ReviewStatus; reviewerNote?: string },
+  ) => {
     try {
-      await downloadAnalysisReport(documentId);
-    } catch (exportError) {
-      setError(exportError instanceof Error ? exportError.message : 'The report could not be exported.');
+      const updated = await updateReviewCandidate(candidateId, update);
+      setAnalysis((current) => current ? {
+        ...current,
+        candidates: current.candidates.map((candidate) => candidate.id === updated.id ? updated : candidate),
+      } : current);
+    } catch (updateError) {
+      setError(updateError instanceof Error ? updateError.message : 'The reviewer action could not be saved.');
+      throw updateError;
     }
   };
 
-  const filteredCitations = filter === 'all'
-    ? citations
-    : citations.filter(c => c.status === filter);
+  const filteredCandidates = useMemo(() => {
+    if (!analysis) return [];
+    return analysis.candidates.filter((candidate) =>
+      (statusFilter === 'all' || candidate.status === statusFilter)
+      && (categoryFilter === 'all' || candidate.category === categoryFilter),
+    );
+  }, [analysis, statusFilter, categoryFilter]);
 
-  const stats = {
-    total: citations.length,
-    verified: citations.filter(c => c.status === 'verified').length,
-    warnings: citations.filter(c => c.status === 'warning').length,
-    errors: citations.filter(c => c.status === 'error').length,
-  };
-
-  // If no document is uploaded, show the uploader screen
-  if (!analysisComplete) {
+  if (!analysis) {
     return (
-      <div className="flex flex-col items-center justify-center h-full px-10 py-20 text-center">
-        <h2 className="font-serif text-3xl font-bold text-brand-dark mb-4">Upload a Document to Begin</h2>
-        <p className="text-gray-500 mb-10 max-w-md">Upload your legal brief or memorandum to automatically extract and analyze citations.</p>
-        <div className="w-full max-w-2xl">
+      <div className="min-h-screen bg-[#fcfbf9] px-6 pb-20 pt-36">
+        <div className="mx-auto max-w-3xl text-center">
+          <div className="mx-auto mb-6 flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-200 bg-brand-light text-brand-gold">
+            <FileSearch className="h-6 w-6" />
+          </div>
+          <p className="mb-3 text-xs font-bold uppercase tracking-[0.22em] text-brand-gold">Powered by the Cite.ly engine</p>
+          <h1 className="font-serif text-4xl font-semibold tracking-tight text-brand-dark sm:text-5xl">Begin a document review</h1>
+          <p className="mx-auto mb-10 mt-5 max-w-2xl leading-7 text-stone-500">
+            Upload a brief, motion, memorandum, law review article, or judicial opinion draft. SoundCite will extract its legal structure and surface evidence-backed Review Candidates for you to assess.
+          </p>
           <DocumentUploader onUpload={handleUpload} processing={isProcessing} />
-          {error && (
-            <p className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
-              {error}
-            </p>
-          )}
+          {isProcessing && <p className="mt-5 text-sm font-medium text-brand-gold">Cite.ly is extracting the document and retrieving cited authorities…</p>}
+          {error && <p className="mt-5 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</p>}
+          <p className="mt-6 text-xs leading-5 text-stone-400">Nothing is automatically changed. SoundCite provides suggestions for human review, not legal conclusions.</p>
         </div>
       </div>
     );
   }
 
+  const summaryCards = [
+    { label: 'Citations reviewed', value: analysis.citationsReviewed, icon: FileText },
+    { label: 'Authorities retrieved', value: analysis.authoritiesRetrieved, icon: BookOpen },
+    { label: 'Review Candidates', value: analysis.reviewCandidates, icon: Sparkles },
+    { label: 'Estimated time saved', value: formatDuration(analysis.estimatedMinutesSaved), icon: Clock3 },
+  ];
+  const extractionItems = [
+    ['Citations', analysis.extractionSummary.citations],
+    ['Quotations', analysis.extractionSummary.quotations],
+    ['Parentheticals', analysis.extractionSummary.parentheticals],
+    ['Propositions', analysis.extractionSummary.legalPropositions],
+    ['Headings', analysis.extractionSummary.headings],
+    ['Footnotes', analysis.extractionSummary.footnotes],
+  ];
+  const categories = Object.keys(analysis.categoryCounts);
+
   return (
-    <div className="px-10 py-10 max-w-6xl mx-auto">
-      {/* Header */}
-      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="font-serif text-3xl font-bold text-brand-dark">Citation Review</h1>
-          <p className="mt-1 text-gray-500">Analyzing <span className="font-medium text-brand-dark">{fileName}</span></p>
-        </div>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleReanalyze}
-            disabled={isProcessing || !documentId}
-            className="btn-secondary px-4 py-2 text-sm bg-white border border-gray-200 text-brand-dark hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <RefreshCw className="h-4 w-4" />
-            {isProcessing ? 'Analyzing...' : 'Re-analyze'}
-          </button>
-          <button
-            onClick={handleExport}
-            disabled={!documentId}
-            className="btn-primary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Download className="h-4 w-4" />
-            Export Report
-          </button>
-        </div>
-      </div>
-
-      {error && (
-        <p className="mb-6 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
-          {error}
-        </p>
-      )}
-
-      {/* Stats Bar */}
-      <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div className="card text-center flex items-center justify-center gap-3 py-4">
-          <FileText className="h-6 w-6 text-gray-400" />
-          <div className="text-left">
-            <p className="text-2xl font-bold text-brand-dark leading-none">{stats.total}</p>
-            <p className="text-xs text-gray-500 mt-1 uppercase tracking-wide">Total</p>
+    <div className="min-h-screen bg-[#f8f7f4] px-5 pb-20 pt-28 sm:px-8">
+      <div className="mx-auto max-w-7xl">
+        <header className="mb-7 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-gold">Document review summary</p>
+            <h1 className="mt-2 font-serif text-3xl font-semibold text-brand-dark sm:text-4xl">{analysis.documentName}</h1>
+            <div className="mt-3 flex items-center gap-2 text-sm text-stone-600">
+              <ShieldCheck className="h-4 w-4 text-emerald-700" />
+              Review confidence: <span className="font-semibold text-brand-dark">{analysis.reviewConfidence}</span>
+            </div>
           </div>
-        </div>
-        <div className="card text-center flex items-center justify-center gap-3 py-4 border-l-4 border-l-green-500">
-          <CheckCircle className="h-6 w-6 text-green-500" />
-          <div className="text-left">
-            <p className="text-2xl font-bold text-brand-dark leading-none">{stats.verified}</p>
-            <p className="text-xs text-gray-500 mt-1 uppercase tracking-wide">Verified</p>
-          </div>
-        </div>
-        <div className="card text-center flex items-center justify-center gap-3 py-4 border-l-4 border-l-amber-500">
-          <TriangleAlert className="h-6 w-6 text-amber-500" />
-          <div className="text-left">
-            <p className="text-2xl font-bold text-brand-dark leading-none">{stats.warnings}</p>
-            <p className="text-xs text-gray-500 mt-1 uppercase tracking-wide">Review</p>
-          </div>
-        </div>
-        <div className="card text-center flex items-center justify-center gap-3 py-4 border-l-4 border-l-red-500">
-          <XCircle className="h-6 w-6 text-red-500" />
-          <div className="text-left">
-            <p className="text-2xl font-bold text-brand-dark leading-none">{stats.errors}</p>
-            <p className="text-xs text-gray-500 mt-1 uppercase tracking-wide">Issues</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter Tabs */}
-      <div className="mb-6 flex items-center gap-2 border-b border-gray-100 pb-4">
-        <Filter className="mr-2 h-4 w-4 text-gray-400" />
-        {(['all', 'verified', 'warning', 'error'] as const).map((f) => {
-          const labels = { all: 'All Citations', verified: 'Verified', warning: 'Needs Review', error: 'Formatting Issues' };
-          return (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`rounded-full px-4 py-1.5 text-sm font-medium transition-all duration-200
-                ${filter === f
-                  ? 'bg-brand-light text-brand-gold border border-brand-gold/20'
-                  : 'text-gray-500 hover:bg-gray-50 hover:text-brand-dark'
-                }`}
-            >
-              {labels[f]}
+          <div className="flex flex-wrap gap-2">
+            <button onClick={handleReanalyze} disabled={isProcessing} className="btn-secondary px-4 py-2 text-sm disabled:opacity-50">
+              <RefreshCw className={`h-4 w-4 ${isProcessing ? 'animate-spin' : ''}`} /> {isProcessing ? 'Reviewing…' : 'Run review again'}
             </button>
-          );
-        })}
-      </div>
-
-      {/* Citation Cards */}
-      <div className="space-y-4 pb-10">
-        {filteredCitations.map((citation) => (
-          <CitationCard key={citation.id} citation={citation} />
-        ))}
-        {filteredCitations.length === 0 && (
-          <div className="py-20 text-center">
-            <p className="text-gray-500">No citations match the current filter.</p>
+            <button onClick={() => downloadAnalysisReport(analysis.documentId).catch((exportError) => setError(exportError.message))} className="btn-primary px-4 py-2 text-sm">
+              <Download className="h-4 w-4" /> Export review
+            </button>
           </div>
+        </header>
+
+        {error && <p className="mb-6 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</p>}
+
+        <section className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {summaryCards.map(({ label, value, icon: Icon }) => (
+            <div key={label} className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+              <div className="flex items-start justify-between">
+                <div><p className="text-3xl font-semibold text-brand-dark">{value}</p><p className="mt-1 text-sm text-stone-500">{label}</p></div>
+                <Icon className="h-5 w-5 text-brand-gold" />
+              </div>
+            </div>
+          ))}
+        </section>
+
+        <section className="mb-7 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-stone-400">Cite.ly extraction</p>
+              <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">
+                {extractionItems.map(([label, value]) => <p key={label} className="text-sm text-stone-500"><span className="font-semibold text-brand-dark">{value}</span> {label}</p>)}
+              </div>
+            </div>
+            <p className="max-w-xl rounded-xl bg-brand-light px-4 py-3 text-sm leading-6 text-stone-600">{analysis.authorityReviewStatus}</p>
+          </div>
+        </section>
+
+        {categories.length > 0 && (
+          <section className="mb-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {categories.map((category) => (
+              <div key={category} className="rounded-2xl border border-stone-200 bg-white px-4 py-3">
+                <p className="text-2xl font-semibold text-brand-dark">{analysis.categoryCounts[category]}</p>
+                <p className="text-xs text-stone-500">{category}</p>
+              </div>
+            ))}
+          </section>
         )}
+
+        <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:flex-row sm:items-center">
+          <p className="mr-auto text-sm font-semibold text-brand-dark">Where should I look first?</p>
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as 'all' | ReviewStatus)} className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-600">
+            <option value="all">All reviewer statuses</option>
+            <option value="pending">Awaiting review</option>
+            <option value="team_review">Team review</option>
+            <option value="accepted">Accepted</option>
+            <option value="dismissed">Dismissed</option>
+          </select>
+          <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-600">
+            <option value="all">All categories</option>
+            {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+          </select>
+        </div>
+
+        <div className="space-y-5">
+          {filteredCandidates.map((candidate, index) => (
+            <ReviewCandidateCard key={candidate.id} candidate={candidate} number={index + 1} onUpdate={handleCandidateUpdate} />
+          ))}
+          {filteredCandidates.length === 0 && (
+            <div className="rounded-3xl border border-stone-200 bg-white px-6 py-16 text-center shadow-sm">
+              <ShieldCheck className="mx-auto h-8 w-8 text-brand-gold" />
+              <h2 className="mt-4 font-serif text-2xl font-semibold text-brand-dark">No Review Candidates in this view</h2>
+              <p className="mx-auto mt-2 max-w-xl leading-6 text-stone-500">
+                This is not a declaration that the writing is correct. It means Cite.ly did not surface an evidence-backed suggestion matching the current review filters.
+              </p>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

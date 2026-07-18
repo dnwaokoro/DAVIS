@@ -1,301 +1,149 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Play,
-  FileText,
-  BookOpen,
-  Shield,
-  CheckCircle,
   ArrowRight,
-  Scale,
-  Zap,
+  BookOpen,
+  Check,
+  FileSearch,
+  MessageSquareText,
+  SearchCheck,
+  ShieldCheck,
   Upload,
-  ArrowUpRight,
-  Library
 } from 'lucide-react';
 
 const Home: React.FC = () => {
   const navigate = useNavigate();
-  const [activeFeature, setActiveFeature] = useState(0);
-
-  const heroFeatures = [
+  const steps = [
     {
-      title: 'Instant Extraction',
-      desc: 'Automatically pulls every cited authority from PDFs and Word docs with pinpoint accuracy.'
+      number: '01',
+      icon: Upload,
+      title: 'Upload legal writing',
+      text: 'Briefs, motions, memoranda, law review articles, and judicial opinion drafts in PDF, DOCX, or TXT.',
     },
     {
-      title: 'Strict Bluebook Formatting',
-      desc: 'Cross-references thousands of formatting rules to ensure every comma, abbreviation, and italicization is flawless.'
+      number: '02',
+      icon: FileSearch,
+      title: 'Extract the legal structure',
+      text: 'Cite.ly identifies citations, quotations, parentheticals, propositions, headings, and footnotes.',
     },
     {
-      title: 'Argument Context Analysis',
-      desc: 'AI reads the surrounding text to verify the cited case genuinely supports your specific legal proposition.'
+      number: '03',
+      icon: SearchCheck,
+      title: 'Compare cited authorities',
+      text: 'Retrieved opinions are compared with how quotations, holdings, and propositions are used in the document.',
     },
     {
-      title: 'Authority Verification',
-      desc: 'Instantly checks for negative treatment, overturned holdings, or distinguished judicial rulings.'
-    }
+      number: '04',
+      icon: MessageSquareText,
+      title: 'Review the candidates',
+      text: 'Every suggestion explains what was found, why it was flagged, and which source language supports it.',
+    },
   ];
 
   return (
-    <div className="w-full">
-      {/* ================= HERO SECTION ================= */}
-      <section className="relative w-full pt-32 pb-20 lg:pt-44 lg:pb-0 min-h-[90vh] flex items-center bg-[#fcfbfa] overflow-hidden">
-        {/* Subtle background abstract shapes */}
-        <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-brand-gold/5 rounded-full blur-[100px] pointer-events-none -translate-y-1/2 translate-x-1/3"></div>
-        <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-gray-200/40 rounded-full blur-[80px] pointer-events-none translate-y-1/3 -translate-x-1/4"></div>
-
-        <div className="max-w-7xl mx-auto px-6 lg:px-8 w-full grid grid-cols-1 lg:grid-cols-12 gap-12 relative z-10">
-          {/* Left Column: Copy */}
-          <div className="lg:col-span-6 flex flex-col justify-center pb-12 lg:pb-32">
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-brand-gold/20 bg-brand-gold/5 text-brand-gold text-[10px] font-bold uppercase tracking-widest mb-8 w-max shadow-sm">
-              <span className="relative flex h-1.5 w-1.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-gold opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-brand-gold"></span>
-              </span>
-              Next-Gen Legal Engine
+    <div className="bg-[#fbfaf8] text-brand-dark">
+      <section className="relative min-h-[820px] overflow-hidden border-b border-stone-200 px-6 pb-20 pt-36">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_30%,rgba(180,134,72,0.13),transparent_34%)]" />
+        <div className="relative z-10 mx-auto grid max-w-7xl items-center gap-14 lg:grid-cols-[1.15fr_0.85fr]">
+          <div className="max-w-3xl">
+            <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-amber-200 bg-white/80 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-brand-gold shadow-sm">
+              <ShieldCheck className="h-3.5 w-3.5" /> AI-assisted review · Human-controlled judgment
             </div>
-            
-            <h1 className="font-serif text-5xl lg:text-7xl leading-[1.05] font-medium text-brand-dark tracking-tight">
-              Perfecting <br />
-              citations <br />
-              <span className="text-brand-gold italic">with AI.</span>
+            <h1 className="font-serif text-5xl font-medium leading-[1.03] tracking-[-0.035em] sm:text-6xl lg:text-7xl">
+              Know where your legal writing deserves a <span className="italic text-brand-gold">closer look.</span>
             </h1>
-            
-            <p className="mt-8 text-gray-500 text-lg leading-relaxed max-w-lg font-light">
-              Upload your legal document and let SoundCite instantly extract, verify, and analyze every citation against Bluebook standards. Write with absolute confidence.
+            <p className="mt-7 max-w-2xl text-lg font-light leading-8 text-stone-600">
+              SoundCite helps legal professionals, judicial clerks, and law students identify potential weaknesses before filing or publication. Every Review Candidate is transparent, traceable, and grounded in the cited authority.
             </p>
-
-            <div className="mt-12 flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
-              <button 
-                onClick={() => navigate('/review')}
-                className="w-full sm:w-auto btn-primary px-8 py-4 text-sm tracking-wide"
-              >
-                Start Free Review
+            <div className="mt-9 flex flex-col gap-3 sm:flex-row">
+              <button onClick={() => navigate('/review')} className="btn-primary px-7 py-3.5">
+                Start document review <ArrowRight className="h-4 w-4" />
               </button>
-              <button className="w-full sm:w-auto flex items-center justify-center gap-2 text-sm font-semibold text-gray-500 hover:text-brand-dark transition-colors group px-8 py-4">
-                Watch Demo
-                <Play className="h-4 w-4 fill-current group-hover:translate-x-1 transition-transform" />
-              </button>
+              <a href="#how-it-works" className="inline-flex items-center justify-center rounded-full border border-stone-300 bg-white px-7 py-3.5 text-sm font-semibold text-stone-700 hover:border-brand-gold hover:text-brand-gold">
+                See how it works
+              </a>
             </div>
+            <p className="mt-5 text-xs text-stone-400">Nothing is automatically changed. SoundCite suggests where a human reviewer may want to look first.</p>
           </div>
 
-          {/* Right Column: Interactive Features */}
-          <div className="lg:col-span-4 lg:col-start-9 flex flex-col justify-center pb-12 lg:pb-32 pt-8 lg:pt-0">
-            <div className="flex gap-4 mb-12">
-              {[FileText, CheckCircle, BookOpen, Shield].map((Icon, idx) => (
-                <div key={idx} className="flex h-10 w-10 items-center justify-center rounded-xl bg-white shadow-[0_4px_20px_rgb(0,0,0,0.03)] border border-gray-100">
-                  <Icon className="h-4 w-4 text-brand-gold" strokeWidth={2} />
+          <div className="relative mx-auto w-full max-w-lg pt-6">
+            <div className="absolute -inset-10 rounded-full bg-brand-gold/10 blur-3xl" />
+            <div className="relative overflow-hidden rounded-[2rem] border border-white/80 bg-white/80 p-6 shadow-2xl shadow-stone-300/40 backdrop-blur">
+              <div className="mb-5 flex items-center justify-between border-b border-stone-100 pb-4">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-gold">Cite.ly engine</p>
+                  <p className="mt-1 font-serif text-lg font-semibold">Review Candidate #14</p>
                 </div>
-              ))}
+                <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">91% confidence</span>
+              </div>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-stone-400">Parenthetical Accuracy</p>
+              <p className="mt-3 leading-6 text-stone-700">This parenthetical may describe the cited case more broadly than the opinion itself.</p>
+              <div className="mt-5 rounded-2xl bg-[#f7f3ec] p-4">
+                <BookOpen className="mb-2 h-4 w-4 text-brand-gold" />
+                <p className="font-serif text-sm leading-6 text-stone-700">“The exception applies only where officers have probable cause to search an automobile…”</p>
+                <p className="mt-3 text-xs font-semibold text-stone-500">Opinion · Page 18</p>
+              </div>
+              <div className="mt-5 flex flex-wrap gap-2">
+                {['Accept', 'Dismiss', 'Add note', 'Team review'].map((action) => (
+                  <span key={action} className="rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-500">{action}</span>
+                ))}
+              </div>
             </div>
-
-            <div className="space-y-2">
-              {heroFeatures.map((feature, idx) => {
-                const isActive = activeFeature === idx;
-                return (
-                  <div 
-                    key={idx}
-                    onClick={() => setActiveFeature(idx)}
-                    className={`cursor-pointer rounded-2xl p-5 transition-all duration-300 border ${
-                      isActive 
-                        ? 'bg-white border-brand-gold/20 shadow-[0_8px_30px_rgb(0,0,0,0.04)]' 
-                        : 'bg-transparent border-transparent hover:bg-black/5'
-                    }`}
-                  >
-                    <div className={`flex items-center gap-3 font-semibold text-sm transition-colors duration-300 ${
-                      isActive ? 'text-brand-dark' : 'text-gray-400'
-                    }`}>
-                      <ArrowRight className={`h-4 w-4 transition-transform duration-500 ease-in-out ${
-                        isActive ? 'text-brand-gold -rotate-45' : 'text-gray-300'
-                      }`} />
-                      <span>{feature.title}</span>
-                    </div>
-                    
-                    <div className={`overflow-hidden transition-all duration-500 ease-in-out ${
-                      isActive ? 'max-h-24 opacity-100 mt-3' : 'max-h-0 opacity-0'
-                    }`}>
-                      <p className="text-xs text-gray-500 pl-7 leading-relaxed font-light">
-                        {feature.desc}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Center Image: Abstract Lady Justice representation */}
-        <div className="absolute bottom-0 left-1/2 -translate-x-1/2 lg:-translate-x-[45%] h-[60%] lg:h-[85%] w-[80%] lg:w-[50%] max-w-[800px] z-0 pointer-events-none flex justify-center items-end opacity-20 lg:opacity-[0.85] mix-blend-multiply">
-          <img 
-            src="/justicee.png" 
-            alt="Lady Justice Statue" 
-            className="h-full w-auto object-contain object-bottom filter contrast-125"
-          />
-        </div>
-      </section>
-
-      {/* ================= LOGO CLOUD ================= */}
-      <section className="border-y border-gray-100 bg-white py-12 relative z-20">
-        <div className="max-w-7xl mx-auto px-6 lg:px-8 flex flex-col items-center">
-          <span className="font-sans text-[10px] uppercase font-bold tracking-[0.2em] text-gray-400 mb-8">Trusted by modern legal teams</span>
-          <div className="flex flex-wrap items-center justify-center gap-10 md:gap-20 opacity-40 grayscale hover:grayscale-0 transition-all duration-700">
-            <span className="font-serif text-xl font-bold">LexVerify</span>
-            <span className="font-sans text-xl font-black tracking-tighter">CourtSync</span>
-            <span className="font-serif text-xl font-semibold italic">Amicus AI</span>
-            <span className="font-sans text-xl font-bold tracking-widest">JURIS</span>
-            <span className="font-serif text-xl font-medium tracking-tight">DocketPro</span>
           </div>
         </div>
       </section>
 
-      {/* ================= HOW IT WORKS (Timeline Style) ================= */}
-      <section className="py-32 bg-white">
-        <div className="max-w-7xl mx-auto px-6 lg:px-8">
-          <div className="max-w-2xl mb-20">
-            <h2 className="font-serif text-4xl lg:text-5xl font-medium text-brand-dark mb-6 tracking-tight">Flawless citations, <br/><span className="text-gray-400 italic">in seconds.</span></h2>
-            <p className="text-gray-500 text-lg font-light leading-relaxed">SoundCite streamlines your editorial process, replacing hours of manual verification with precise, AI-driven analysis. Designed for the rigor of appellate work.</p>
+      <section id="how-it-works" className="bg-white px-6 py-28">
+        <div className="mx-auto max-w-7xl">
+          <div className="max-w-3xl">
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-gold">A review workflow, not an automated verdict</p>
+            <h2 className="mt-4 font-serif text-4xl font-medium tracking-tight sm:text-5xl">From document to evidence-backed attention list.</h2>
+            <p className="mt-5 text-lg font-light leading-8 text-stone-500">SoundCite is designed around the question lawyers actually need answered: “Where should I look first?”</p>
           </div>
+          <div className="mt-16 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+            {steps.map(({ number, icon: Icon, title, text }) => (
+              <article key={number} className="rounded-3xl border border-stone-200 bg-[#fcfbf9] p-6">
+                <div className="flex items-center justify-between">
+                  <Icon className="h-5 w-5 text-brand-gold" />
+                  <span className="font-serif text-2xl text-stone-300">{number}</span>
+                </div>
+                <h3 className="mt-8 font-serif text-xl font-semibold">{title}</h3>
+                <p className="mt-3 text-sm font-light leading-6 text-stone-500">{text}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
 
-          <div className="grid md:grid-cols-3 gap-12 relative">
-            {/* Connecting line for desktop */}
-            <div className="absolute top-[28px] left-8 w-[calc(100%-4rem)] h-[1px] bg-gray-100 hidden md:block"></div>
-            
+      <section className="overflow-hidden bg-[#171714] px-6 py-28 text-white">
+        <div className="mx-auto grid max-w-7xl gap-16 lg:grid-cols-2 lg:items-center">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-gold">SoundCite + Cite.ly</p>
+            <h2 className="mt-4 font-serif text-4xl font-medium leading-tight sm:text-5xl">The product lawyers use. The evidence engine underneath.</h2>
+            <p className="mt-6 max-w-xl text-lg font-light leading-8 text-stone-400">
+              SoundCite is the review workspace. Cite.ly is the engine that extracts legal structure, retrieves supporting authorities, and prepares traceable candidates for human review.
+            </p>
+          </div>
+          <div className="grid gap-3">
             {[
-              {
-                step: "01",
-                icon: Upload,
-                title: "Secure Upload",
-                desc: "Drop your brief or memo in PDF or DOCX format. Our system securely parses the text while maintaining strict confidentiality."
-              },
-              {
-                step: "02",
-                icon: Zap,
-                title: "AI Extraction",
-                desc: "SoundCite identifies every case, statute, and rule, instantly checking them against comprehensive Bluebook formatting rules."
-              },
-              {
-                step: "03",
-                icon: Scale,
-                title: "Context Analysis",
-                desc: "We retrieve the cited authorities and flag instances where the cited case may not fully support your specific argument."
-              }
-            ].map((item, i) => (
-              <div key={i} className="relative z-10 group">
-                <div className="w-14 h-14 rounded-full bg-white border border-gray-200 flex items-center justify-center mb-8 shadow-sm group-hover:border-brand-gold group-hover:shadow-brand-gold/10 transition-all duration-300">
-                  <span className="absolute -top-3 -left-2 text-[60px] font-serif font-bold text-gray-50 -z-10 group-hover:text-brand-gold/5 transition-colors">{item.step}</span>
-                  <item.icon className="h-5 w-5 text-brand-dark group-hover:text-brand-gold transition-colors" />
-                </div>
-                <h3 className="font-serif text-xl font-semibold text-brand-dark mb-4">{item.title}</h3>
-                <p className="text-gray-500 font-light leading-relaxed text-sm">{item.desc}</p>
+              'Potential citation and argument support questions',
+              'Parenthetical and quotation verification',
+              'Possible overstatement or mischaracterization',
+              'Missing authority and logical gaps',
+            ].map((item) => (
+              <div key={item} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 px-5 py-4 text-stone-300">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-gold/15"><Check className="h-3.5 w-3.5 text-brand-gold" /></span>
+                {item}
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* ================= DARK FEATURE SECTION (Glassmorphism) ================= */}
-      <section className="py-32 bg-[#0a0a0a] text-white relative overflow-hidden">
-        {/* Abstract structural elements */}
-        <div className="absolute top-0 left-1/4 w-[1px] h-full bg-white/5"></div>
-        <div className="absolute top-0 right-1/4 w-[1px] h-full bg-white/5"></div>
-        <div className="absolute top-1/2 left-0 w-full h-[1px] bg-white/5"></div>
-        
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[800px] bg-brand-gold/10 rounded-full blur-[150px] pointer-events-none"></div>
-        
-        <div className="max-w-7xl mx-auto px-6 lg:px-8 relative z-10 grid lg:grid-cols-2 gap-20 items-center">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/10 bg-white/5 text-gray-300 text-[10px] font-bold uppercase tracking-widest mb-8">
-              Contextual Intelligence
-            </div>
-            <h2 className="font-serif text-4xl lg:text-5xl font-medium mb-6 leading-[1.1] tracking-tight">
-              Beyond formatting. <br />
-              <span className="text-brand-gold italic">We verify context.</span>
-            </h2>
-            <p className="text-gray-400 text-lg mb-10 font-light leading-relaxed">
-              Missing a parenthesis is a typo. Misrepresenting a holding is malpractice. SoundCite doesn't just check your rules—it reads the cited cases to ensure they actually support your proposition.
-            </p>
-            
-            <ul className="space-y-6">
-              {[
-                "Flags overturned or distinguished cases",
-                "Suggests pinpoint (pin) citations based on context",
-                "Verifies quotation accuracy against original text"
-              ].map((item, i) => (
-                <li key={i} className="flex items-start gap-4 text-gray-300">
-                  <div className="w-6 h-6 rounded-full bg-brand-gold/10 flex items-center justify-center shrink-0 mt-0.5 border border-brand-gold/20">
-                    <CheckCircle className="h-3 w-3 text-brand-gold" />
-                  </div>
-                  <span className="font-light">{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Elevated Mock UI Dashboard */}
-          <div className="relative">
-            <div className="absolute inset-0 bg-gradient-to-tr from-brand-gold/20 to-transparent blur-3xl opacity-30"></div>
-            <div className="bg-[#141414]/80 border border-white/10 rounded-3xl p-6 backdrop-blur-xl shadow-2xl relative overflow-hidden ring-1 ring-white/5">
-              {/* Window Controls */}
-              <div className="flex gap-2 mb-6 border-b border-white/5 pb-4">
-                <div className="w-2.5 h-2.5 rounded-full bg-white/20"></div>
-                <div className="w-2.5 h-2.5 rounded-full bg-white/20"></div>
-                <div className="w-2.5 h-2.5 rounded-full bg-white/20"></div>
-              </div>
-              
-              <div className="space-y-4">
-                {/* Mock Card 1 - Issue */}
-                <div className="bg-white/[0.03] rounded-2xl p-5 border border-white/5 hover:border-brand-gold/30 transition-colors group">
-                  <div className="flex justify-between items-start mb-3">
-                    <h4 className="font-serif text-lg font-medium text-white group-hover:text-brand-gold transition-colors">Brown v. Bd. of Educ., 347 U.S. 483</h4>
-                    <span className="text-[10px] bg-amber-500/10 text-amber-400 px-2.5 py-1 rounded-full uppercase tracking-wider font-bold border border-amber-500/20">Review</span>
-                  </div>
-                  <div className="space-y-2">
-                    <p className="text-xs text-gray-500 font-mono flex gap-2">
-                      <span className="text-gray-600">Extracted:</span> 
-                      Brown v. Board of Educ., 347 U.S. 483
-                    </p>
-                    <p className="text-xs text-gray-300 font-light flex gap-2 items-center">
-                      <ArrowUpRight className="h-3 w-3 text-brand-gold" />
-                      Abbreviate "Board" to "Bd." per Bluebook Rule 16.4.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Mock Card 2 - Verified */}
-                <div className="bg-white/[0.03] rounded-2xl p-5 border border-white/5">
-                  <div className="flex justify-between items-start mb-3">
-                    <h4 className="font-serif text-lg font-medium text-white">Roe v. Wade, 410 U.S. 113 (1973)</h4>
-                    <span className="text-[10px] bg-green-500/10 text-green-400 px-2.5 py-1 rounded-full uppercase tracking-wider font-bold border border-green-500/20">Verified</span>
-                  </div>
-                  <p className="text-xs text-gray-400 font-light flex gap-2 items-center">
-                    <CheckCircle className="h-3 w-3 text-green-500" />
-                    Context match: 92% confidence. Text perfectly aligns with proposition.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ================= MINIMAL CTA ================= */}
-      <section className="py-32 bg-[#fcfbfa] border-t border-gray-100">
-        <div className="max-w-4xl mx-auto px-6 text-center">
-          <div className="w-20 h-20 mx-auto bg-brand-light rounded-full flex items-center justify-center mb-8 border border-[#e8dcc7]">
-            <Library className="h-8 w-8 text-brand-gold" strokeWidth={1.5} />
-          </div>
-          <h2 className="font-serif text-4xl lg:text-5xl font-medium text-brand-dark mb-6 tracking-tight">Elevate your legal writing.</h2>
-          <p className="text-gray-500 text-lg mb-10 max-w-2xl mx-auto font-light leading-relaxed">
-            Join thousands of law students, clerks, and attorneys who use SoundCite to ensure their arguments are built on flawless foundations.
-          </p>
-          <button 
-            onClick={() => navigate('/review')}
-            className="btn-primary text-sm px-10 py-4 shadow-[0_8px_30px_rgb(180,134,72,0.3)]"
-          >
-            Upload Your First Brief
-          </button>
+      <section className="px-6 py-28 text-center">
+        <div className="mx-auto max-w-3xl">
+          <p className="font-serif text-3xl leading-snug text-stone-700 sm:text-4xl">“SoundCite does not determine whether legal writing is correct. It shows which portions may warrant closer human review—and why.”</p>
+          <button onClick={() => navigate('/review')} className="btn-primary mt-10 px-8 py-4">Review a document <ArrowRight className="h-4 w-4" /></button>
         </div>
       </section>
     </div>

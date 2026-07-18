@@ -1,51 +1,52 @@
-import type { Citation, KnowledgeEntry } from '../types';
+import type {
+  AnalysisResult,
+  KnowledgeEntry,
+  ReviewCandidate,
+  ReviewCategory,
+  ReviewStatus,
+} from '../types';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 
-interface ApiCitation {
-  id: string;
-  raw_text: string;
-  case_name: string;
-  reporter?: string;
-  volume?: number;
-  page?: number;
-  year?: number;
-  court?: string;
-  formatted?: string;
-  formatting_issues?: string[];
-  confidence: number;
-  excerpt?: string;
-  argument_context?: string;
-  status: string;
-  support_level?: string;
-  support_confidence?: number;
-  support_explanation?: string;
-  existence_status?: string;
-  existence_details?: {
-    case_name?: string;
-    case_name_short?: string;
-    docket_number?: string;
-    date_decision?: string;
-    volume?: number;
-    reporter?: string;
-    page?: number;
-    court?: string;
-    absolute_url?: string;
-  };
-}
+interface ApiDocument { id: string; name: string }
 
-interface ApiDocument {
+interface ApiCandidate {
   id: string;
-  name: string;
+  citation_id?: string;
+  category: ReviewCategory;
+  document_text: string;
+  concern: string;
+  explanation: string;
+  supporting_quote: string;
+  authority_name: string;
+  source_url?: string;
+  source_page?: string;
+  source_paragraph?: string;
+  confidence: number;
+  suggested_action: string;
+  status: ReviewStatus;
+  reviewer_note?: string;
 }
 
 interface ApiAnalysis {
   document_id: string;
-  total_citations: number;
-  verified: number;
-  warnings: number;
-  errors: number;
-  citations: ApiCitation[];
+  document_name: string;
+  review_confidence: string;
+  citations_reviewed: number;
+  authorities_retrieved: number;
+  review_candidates: number;
+  category_counts: Record<string, number>;
+  estimated_minutes_saved: number;
+  extraction_summary: {
+    citations: number;
+    quotations: number;
+    parentheticals: number;
+    legal_propositions: number;
+    headings: number;
+    footnotes: number;
+  };
+  authority_review_status: string;
+  candidates: ApiCandidate[];
 }
 
 interface ApiKnowledgeEntry {
@@ -57,20 +58,14 @@ interface ApiKnowledgeEntry {
   is_pinned?: boolean;
 }
 
-export interface AnalysisResult {
-  documentId: string;
-  citations: Citation[];
-}
-
 const endpoint = (path: string) => `${API_BASE_URL}${path}`;
 
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
-
   try {
     response = await fetch(endpoint(path), init);
   } catch {
-    throw new Error('Cannot reach the SoundCite API. Make sure the backend is running on port 8000.');
+    throw new Error('Cannot reach SoundCite. Make sure the app server is running.');
   }
 
   if (!response.ok) {
@@ -79,81 +74,64 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
       const payload = await response.json() as { detail?: string };
       message = payload.detail || message;
     } catch {
-      // Keep the status-based fallback when the server does not return JSON.
+      // Retain the status-based fallback for non-JSON responses.
     }
     throw new Error(message);
   }
-
   return response.json() as Promise<T>;
 }
 
-function normalizeStatus(status: string): Citation['status'] {
-  return ['verified', 'warning', 'error', 'unknown'].includes(status)
-    ? status as Citation['status']
-    : 'unknown';
+function toCandidate(candidate: ApiCandidate): ReviewCandidate {
+  return {
+    id: candidate.id,
+    citationId: candidate.citation_id,
+    category: candidate.category,
+    documentText: candidate.document_text,
+    concern: candidate.concern,
+    explanation: candidate.explanation,
+    supportingQuote: candidate.supporting_quote,
+    authorityName: candidate.authority_name,
+    sourceUrl: candidate.source_url,
+    sourcePage: candidate.source_page,
+    sourceParagraph: candidate.source_paragraph,
+    confidence: candidate.confidence,
+    suggestedAction: candidate.suggested_action,
+    status: candidate.status,
+    reviewerNote: candidate.reviewer_note,
+  };
 }
 
-function toCitation(citation: ApiCitation): Citation {
-  const supportLevel = ['supported', 'weak', 'misleading'].includes(citation.support_level ?? '')
-    ? citation.support_level as Citation['supportLevel']
-    : undefined;
-  const existenceStatus = ['verified', 'not_found', 'invalid_reporter', 'ambiguous', 'unable_to_verify', 'skipped'].includes(citation.existence_status ?? '')
-    ? citation.existence_status as Citation['existenceStatus']
-    : undefined;
-
+function toAnalysis(analysis: ApiAnalysis): AnalysisResult {
   return {
-    id: citation.id,
-    rawText: citation.raw_text,
-    caseName: citation.case_name,
-    reporter: citation.reporter,
-    volume: citation.volume,
-    page: citation.page,
-    year: citation.year,
-    court: citation.court,
-    formatted: citation.formatted || citation.raw_text,
-    formattingIssues: citation.formatting_issues ?? [],
-    confidence: citation.confidence,
-    excerpt: citation.excerpt,
-    argumentContext: citation.argument_context,
-    status: normalizeStatus(citation.status),
-    supportLevel,
-    supportConfidence: citation.support_confidence,
-    supportExplanation: citation.support_explanation,
-    existenceStatus,
-    existenceDetails: citation.existence_details ? {
-      caseName: citation.existence_details.case_name,
-      caseNameShort: citation.existence_details.case_name_short,
-      docketNumber: citation.existence_details.docket_number,
-      dateDecision: citation.existence_details.date_decision,
-      volume: citation.existence_details.volume,
-      reporter: citation.existence_details.reporter,
-      page: citation.existence_details.page,
-      court: citation.existence_details.court,
-      absoluteUrl: citation.existence_details.absolute_url,
-    } : undefined,
+    documentId: analysis.document_id,
+    documentName: analysis.document_name,
+    reviewConfidence: analysis.review_confidence,
+    citationsReviewed: analysis.citations_reviewed,
+    authoritiesRetrieved: analysis.authorities_retrieved,
+    reviewCandidates: analysis.review_candidates,
+    categoryCounts: analysis.category_counts,
+    estimatedMinutesSaved: analysis.estimated_minutes_saved,
+    extractionSummary: {
+      citations: analysis.extraction_summary.citations,
+      quotations: analysis.extraction_summary.quotations,
+      parentheticals: analysis.extraction_summary.parentheticals,
+      legalPropositions: analysis.extraction_summary.legal_propositions,
+      headings: analysis.extraction_summary.headings,
+      footnotes: analysis.extraction_summary.footnotes,
+    },
+    authorityReviewStatus: analysis.authority_review_status,
+    candidates: analysis.candidates.map(toCandidate),
   };
 }
 
 async function analyzeUploadedDocument(documentId: string): Promise<AnalysisResult> {
-  const analysis = await apiRequest<ApiAnalysis>(`/api/documents/${documentId}/analyze`, {
-    method: 'POST',
-  });
-
-  return {
-    documentId: analysis.document_id,
-    citations: analysis.citations.map(toCitation),
-  };
+  return toAnalysis(await apiRequest<ApiAnalysis>(`/api/documents/${documentId}/analyze`, { method: 'POST' }));
 }
 
 export async function uploadAndAnalyzeDocument(file: File): Promise<AnalysisResult> {
   const body = new FormData();
   body.append('file', file);
-
-  const document = await apiRequest<ApiDocument>('/api/documents/upload', {
-    method: 'POST',
-    body,
-  });
-
+  const document = await apiRequest<ApiDocument>('/api/documents/upload', { method: 'POST', body });
   return analyzeUploadedDocument(document.id);
 }
 
@@ -161,21 +139,34 @@ export function reanalyzeDocument(documentId: string): Promise<AnalysisResult> {
   return analyzeUploadedDocument(documentId);
 }
 
+export async function getDocumentReview(documentId: string): Promise<AnalysisResult> {
+  return toAnalysis(await apiRequest<ApiAnalysis>(`/api/documents/${documentId}/review`));
+}
+
+export async function updateReviewCandidate(
+  candidateId: string,
+  update: { status?: ReviewStatus; reviewerNote?: string },
+): Promise<ReviewCandidate> {
+  const candidate = await apiRequest<ApiCandidate>(`/api/review-candidates/${candidateId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: update.status, reviewer_note: update.reviewerNote }),
+  });
+  return toCandidate(candidate);
+}
+
 export async function downloadAnalysisReport(documentId: string): Promise<void> {
   let response: Response;
   try {
     response = await fetch(endpoint(`/api/documents/${documentId}/export?format=markdown`));
   } catch {
-    throw new Error('Cannot reach the SoundCite API. Make sure the backend is running on port 8000.');
+    throw new Error('Cannot reach SoundCite. Make sure the app server is running.');
   }
-
-  if (!response.ok) {
-    throw new Error(`Could not export this report (${response.status}).`);
-  }
+  if (!response.ok) throw new Error(`Could not export this review (${response.status}).`);
 
   const blob = await response.blob();
   const disposition = response.headers.get('content-disposition') ?? '';
-  const suggestedName = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? 'soundcite-report.md';
+  const suggestedName = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? 'soundcite-review.md';
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

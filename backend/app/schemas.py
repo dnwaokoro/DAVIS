@@ -1,7 +1,7 @@
 """Pydantic schemas for request/response validation"""
 
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import Dict, Optional, List
 from datetime import datetime
 
 
@@ -61,6 +61,41 @@ class DocumentListResponse(BaseModel):
     documents: List[DocumentResponse]
 
 
+class ExtractionSummary(BaseModel):
+    citations: int = 0
+    quotations: int = 0
+    parentheticals: int = 0
+    legal_propositions: int = 0
+    headings: int = 0
+    footnotes: int = 0
+
+
+class ReviewCandidateResponse(BaseModel):
+    id: str
+    citation_id: Optional[str] = None
+    category: str
+    document_text: str
+    concern: str
+    explanation: str
+    supporting_quote: str
+    authority_name: str
+    source_url: Optional[str] = None
+    source_page: Optional[str] = None
+    source_paragraph: Optional[str] = None
+    confidence: int
+    suggested_action: str
+    status: str
+    reviewer_note: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ReviewCandidateUpdate(BaseModel):
+    status: Optional[str] = None
+    reviewer_note: Optional[str] = None
+
+
 # Knowledge schemas
 class KnowledgeEntryResponse(BaseModel):
     id: str
@@ -91,15 +126,16 @@ class KnowledgeEntryUpdate(BaseModel):
 # Analysis result schema
 class AnalysisResponse(BaseModel):
     document_id: str
-    total_citations: int
-    verified: int
-    warnings: int
-    errors: int
-    validity_score: Optional[int] = None  # 0-100, based on formatting + metadata
-    support_score: Optional[int] = None  # 0-100, avg of support check confidence
-    overall_score: Optional[int] = None  # blended validity + support
-    supported_citations: Optional[int] = None  # count of "supported"
-    unsupported_citations: Optional[int] = None  # count of "weak" + "misleading"
+    document_name: str
+    review_confidence: str
+    citations_reviewed: int
+    authorities_retrieved: int
+    review_candidates: int
+    category_counts: Dict[str, int]
+    estimated_minutes_saved: int
+    extraction_summary: ExtractionSummary
+    authority_review_status: str
+    candidates: List[ReviewCandidateResponse]
     citations: List[CitationResponse]
 
 

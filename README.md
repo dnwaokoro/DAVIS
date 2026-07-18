@@ -1,73 +1,71 @@
 # SoundCite
 
-SoundCite reviews legal documents for citation formatting, authority existence,
-and argument support. The styled React/Vite interface is connected to a FastAPI
-backend for document upload, citation analysis, report export, and the knowledge
-bank.
+SoundCite is an AI-assisted legal review workspace. Its Cite.ly engine extracts
+legal structure, retrieves cited authorities, and surfaces transparent **Review
+Candidates** that may deserve closer human attention. It does not grade legal
+writing, declare it correct, or change a document automatically.
+
+Each Review Candidate includes the document text, a cautious concern, the reason
+it was flagged, a quotation verified against the retrieved authority, confidence,
+and a suggested human review step. Reviewers can accept, dismiss, annotate, or
+mark a candidate for team review.
 
 ## Repository layout
 
 ```text
 .
 |-- src/                    React application
-|-- public/                 Browser-served assets
+|-- public/                 Browser assets
+|-- scripts/start.mjs       One-server launcher
 |-- backend/
-|   |-- app/                FastAPI application and API routes
+|   |-- app/                FastAPI API and Cite.ly services
 |   |-- tests/              Backend regression tests
-|   |-- seed.py             Knowledge-bank seed script
-|   `-- test_document.txt   Sample brief for local testing
-`-- .env.example            Backend configuration template
+|   `-- seed.py             Knowledge-bank seed script
+`-- .env.example            Local integration settings
 ```
 
-## Run the full application
+## First-time setup
 
 Requirements: Node.js, npm, and Python 3.10 or newer.
 
-First, prepare and start the API in one PowerShell terminal:
-
 ```powershell
+npm install
 cd backend
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 Copy-Item ..\.env.example .env
 python seed.py
-python -m uvicorn app.main:app --reload
+cd ..
 ```
 
-Then start the web interface from the repository root in a second terminal:
+Add `COURTLISTENER_API_TOKEN` to `backend/.env` to retrieve cited opinions. Add
+`LLM_API_KEY` for broader evidence comparisons. Without those credentials,
+SoundCite still extracts the document and clearly reports which review stages
+were unavailable; it does not fabricate findings.
 
-```powershell
-npm install
-npm run dev
-```
-
-Open `http://localhost:5173`. Vite proxies `/api` and `/uploads` to the backend
-at `http://127.0.0.1:8000`; API documentation is available at
-`http://localhost:8000/docs`.
-
-The local citation parser and Bluebook checks work without external credentials.
-Add `COURTLISTENER_API_TOKEN` and `LLM_API_KEY` to `backend/.env` to enable
-authority-existence and argument-support checks. Without them, the interface
-clearly marks those checks as unavailable instead of blocking analysis.
-
-If the frontend and backend are deployed on different origins, set
-`VITE_API_URL` when building the frontend to the backend's public origin.
-
-## Checks
+## Run SoundCite
 
 From the repository root:
 
 ```powershell
-npm run lint
-npm run build
+npm run start
 ```
 
-From `backend/` with the virtual environment active:
+Open `http://127.0.0.1:8000`. This command builds the React application and has
+FastAPI serve both the website and API from one process and one port.
+
+For frontend hot reload during development, run the API and `npm run dev` in
+separate terminals. Vite proxies `/api` and `/uploads` to port 8000.
+
+## Checks
 
 ```powershell
-python -m unittest discover -s tests -v
+npm run lint
+npm run build
+cd backend
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Generated databases, uploads, dependency folders, caches, build output, and
-local environment files are excluded from Git.
+Generated databases, uploads, dependencies, caches, build output, and local
+environment files are ignored by Git.

@@ -8,7 +8,7 @@ const navigate = useNavigate();
 
 const links = [
 { to: '/', label: 'Home' },
-{ to: '/review', label: 'Citation Review' },
+{ to: '/review', label: 'Document Review' },
 { to: '/knowledge', label: 'Knowledge Bank' },
 ];
 
@@ -45,7 +45,7 @@ return (
         className="hidden md:flex items-center gap-2 bg-brand-dark text-white px-5 py-2 rounded-xl text-sm font-medium hover:bg-brand-gold transition-all duration-300 shadow-md shadow-black/10 hover:shadow-brand-gold/20"
       >
         <Upload className="h-4 w-4" />
-        Upload Brief
+        Review Document
       </button>
     </div>
   </nav>

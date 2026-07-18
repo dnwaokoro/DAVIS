@@ -1,75 +1,64 @@
-"""Document upload and management router"""
+"""Document upload and evidence-backed review routes."""
+
+import json
 import logging
 import os
-import json
+import uuid
 from datetime import datetime, timezone
-from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response as FastAPIResponse
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
-from app.models import Document, Citation
+from app.models import Citation, Document, ReviewCandidate
 from app.schemas import (
-    DocumentResponse,
-    DocumentListResponse,
     AnalysisResponse,
     CitationResponse,
+    DocumentListResponse,
+    DocumentResponse,
+    ReviewCandidateResponse,
 )
-from app.services.document_processor import save_uploaded_file, process_uploaded_file
+from app.services.authority_retriever import (
+    best_evidence_sentence,
+    quote_appears_in_authority,
+    retrieve_authority,
+)
+from app.services.bluebook_checker import assess_confidence, check_bluebook_formatting, determine_status
+from app.services.case_verifier import verify_citations_exist
 from app.services.citation_parser import extract_citations, extract_context_window
-from app.services.bluebook_checker import (
-    check_bluebook_formatting,
-    assess_confidence,
-    determine_status,
-)
-from app.services.support_checker import check_citation_support, build_citation_details
-from app.services.case_verifier import verify_citations_exist, verify_document_text
-from app.schemas import SupportCheckResult
-from app.utils.export import generate_markdown_report, generate_json_report
+from app.services.document_processor import process_uploaded_file, save_uploaded_file
+from app.services.document_structure import extract_document_structure, quotations_in_context
+from app.services.support_checker import build_citation_details, generate_review_candidate
+from app.utils.export import generate_json_report, generate_markdown_report
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
-
 logger = logging.getLogger(__name__)
 
 
 @router.post("/upload", response_model=DocumentResponse)
-async def upload_document(
-    file: UploadFile = File(...),
-    db: Session = Depends(get_db),
-):
-    """Upload a legal document (PDF, DOCX, or TXT)."""
-    # Validate file type
+async def upload_document(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    """Upload a brief, motion, memorandum, article, or opinion draft."""
     allowed_types = {
         "application/pdf": "pdf",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
         "text/plain": "txt",
     }
-
     if file.content_type not in allowed_types:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported file type: {file.content_type}. Supported: PDF, DOCX, TXT",
-        )
+        raise HTTPException(status_code=400, detail="Supported document types are PDF, DOCX, and TXT.")
+
+    file_bytes = await file.read()
+    if len(file_bytes) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (maximum 50 MB).")
 
     file_type = allowed_types[file.content_type]
-
-    # Read file bytes
-    file_bytes = await file.read()
-    if len(file_bytes) > 50 * 1024 * 1024:  # 50MB limit
-        raise HTTPException(status_code=400, detail="File too large (max 50MB)")
-
-    # Save file
     storage_path, file_id = save_uploaded_file(file_bytes, file.filename or "document", file_type)
-
-    # Extract text
     try:
         text_content = process_uploaded_file(storage_path, file_type)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to process document: {str(e)}")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to read this document: {exc}") from exc
 
-    # Create database record
     document = Document(
         id=file_id,
         name=file.filename or "document",
@@ -83,136 +72,52 @@ async def upload_document(
     db.add(document)
     db.commit()
     db.refresh(document)
-
     return _document_to_response(document, db)
 
 
 @router.get("", response_model=DocumentListResponse)
 async def list_documents(db: Session = Depends(get_db)):
-    """List all uploaded documents."""
     documents = db.query(Document).order_by(Document.upload_date.desc()).all()
-    return DocumentListResponse(
-        documents=[_document_to_response(doc, db) for doc in documents]
-    )
+    return DocumentListResponse(documents=[_document_to_response(document, db) for document in documents])
 
 
 @router.get("/{document_id}", response_model=DocumentResponse)
 async def get_document(document_id: str, db: Session = Depends(get_db)):
-    """Get a document with its citations."""
-    document = db.query(Document).filter(Document.id == document_id).first()
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-    return _document_to_response(document, db)
+    return _document_to_response(_get_document(document_id, db), db)
+
+
+@router.get("/{document_id}/review", response_model=AnalysisResponse)
+async def get_review(document_id: str, db: Session = Depends(get_db)):
+    return _build_analysis(_get_document(document_id, db), db)
 
 
 @router.post("/{document_id}/analyze", response_model=AnalysisResponse)
 async def analyze_document(document_id: str, db: Session = Depends(get_db)):
-    """Analyze citations in a document."""
-    document = db.query(Document).filter(Document.id == document_id).first()
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-
+    """Run Cite.ly extraction, authority retrieval, and evidence-constrained review."""
+    document = _get_document(document_id, db)
     if not document.text_content:
-        raise HTTPException(status_code=400, detail="No text content available for analysis")
+        raise HTTPException(status_code=400, detail="No text content is available for review.")
 
-    # Update status to processing
     document.status = "processing"
     db.commit()
 
     try:
-        # Ensure new DB columns exist (one-time migration)
-        try:
-            from sqlalchemy import text
-            db.execute(text("ALTER TABLE citations ADD COLUMN existence_status VARCHAR"))
-        except Exception:
-            pass  # Column already exists
-        try:
-            from sqlalchemy import text
-            db.execute(text("ALTER TABLE citations ADD COLUMN existence_details TEXT"))
-        except Exception:
-            pass  # Column already exists
-
-        # Extract citations
         parsed_citations = extract_citations(document.text_content)
-
-        # Verify case existence via CourtListener (batched, before the loop)
         existence_results = await verify_citations_exist(parsed_citations)
 
-        # Build set of known citation strings ("Vol Rep Page") so we can find
-        # orphans — citations CourtListener found that our regex missed.
-        known_citation_texts = {
-            f"{c.volume} {c.reporter} {c.page}"
-            for c in parsed_citations
-            if c.reporter and c.volume and c.page
-        }
-
-        # Remove stale citations from previous (possibly failed) analyses
+        db.query(ReviewCandidate).filter(ReviewCandidate.document_id == document_id).delete()
         db.query(Citation).filter(Citation.document_id == document_id).delete()
+        db.flush()
 
-        # Process each citation
-        citation_responses = []
-        support_confidences = []
-        for parsed, existence in zip(parsed_citations, existence_results):
-            # Check formatting
+        for index, (parsed, existence) in enumerate(zip(parsed_citations, existence_results)):
             formatted, formatting_issues = check_bluebook_formatting(parsed)
-
-            # Assess confidence
             confidence = assess_confidence(parsed, formatting_issues)
-
-            # Determine status from formatting
             status = determine_status(parsed, formatting_issues, confidence)
-
-            # --- Case existence override (anti-fabrication check) ---
-            # CourtListener results override formatting-based status:
-            #   not_found / invalid_reporter → error (case doesn't exist)
-            #   ambiguous → warning (needs human review)
-            #   verified → keep formatting-based status
-            #   skipped → keep formatting-based status (statutes, rules)
-            #   unable_to_verify → warning (API failure, not evidence of non-existence)
-            if existence.status in ("not_found", "invalid_reporter"):
-                status = "error"
-                confidence = max(0, confidence - 30)
-            elif existence.status == "ambiguous":
-                if status == "verified":
-                    status = "warning"
-                confidence = max(0, confidence - 10)
-            elif existence.status == "unable_to_verify":
-                if status == "verified":
-                    status = "warning"
-                confidence = max(0, confidence - 10)
-
-            # Build existence details for response (JSON-serializable cluster data)
-            existence_details = None
-            if existence.cluster is not None:
-                cl = existence.cluster
-                # volume/reporter/page are nested inside cluster["citations"][0], not at top level
-                cite_data = cl.get("citations", [{}])[0] if cl.get("citations") else {}
-                existence_details = {
-                    "case_name": cl.get("case_name"),
-                    "case_name_short": cl.get("case_name_short"),
-                    "docket_number": cl.get("docket_id"),
-                    "date_decision": cl.get("date_filed"),
-                    "volume": cite_data.get("volume"),
-                    "reporter": cite_data.get("reporter"),
-                    "page": cite_data.get("page"),
-                    "court": cl.get("court"),
-                    "absolute_url": cl.get("absolute_url"),
-                }
-
-            # Extract context
             context = extract_context_window(document.text_content, parsed.raw_text)
-            arg_context = context.get("argument_context", "") or ""
+            citation_id = f"cit_{document_id[:8]}_{index}"
 
-            # Check citation support via LLM
-            citation_details = build_citation_details(parsed)
-            support_result = await check_citation_support(
-                argument_context=arg_context,
-                citation_details=citation_details,
-            )
-            support_confidences.append(support_result["confidence"])
-
-            # Create database record
-            citation_id = f"cit_{document_id[:8]}_{len(citation_responses)}"
+            authority = await retrieve_authority(existence.cluster) if existence.cluster else None
+            details = _existence_details(existence.cluster, authority is not None)
             citation = Citation(
                 id=citation_id,
                 document_id=document_id,
@@ -229,193 +134,67 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
                 excerpt=context.get("excerpt"),
                 argument_context=context.get("argument_context"),
                 status=status,
-                support_level=support_result["support_level"],
-                support_confidence=support_result["confidence"],
-                support_explanation=support_result["explanation"],
+                support_level=None,
+                support_confidence=None,
+                support_explanation=None,
                 existence_status=existence.status,
-                existence_details=json.dumps(existence_details) if existence_details else None,
+                existence_details=json.dumps(details) if details else None,
             )
             db.add(citation)
+            db.flush()
 
-            support_check = SupportCheckResult(
-                support_level=support_result["support_level"],
-                confidence=support_result["confidence"],
-                explanation=support_result["explanation"],
-            )
+            if not authority:
+                continue
 
-            citation_responses.append(CitationResponse(
-                id=citation_id,
-                raw_text=parsed.raw_text,
-                case_name=parsed.case_name,
-                reporter=parsed.reporter,
-                volume=parsed.volume,
-                page=parsed.page,
-                year=parsed.year,
-                court=parsed.court,
-                formatted=formatted,
-                formatting_issues=formatting_issues,
-                confidence=confidence,
-                excerpt=context.get("excerpt"),
-                argument_context=context.get("argument_context"),
-                status=status,
-                support_level=support_result["support_level"],
-                support_confidence=support_result["confidence"],
-                support_explanation=support_result["explanation"],
-                support_check=support_check,
-                existence_status=existence.status,
-                existence_details=existence_details,
-            ))
+            document_text = context.get("argument_context") or context.get("excerpt") or parsed.raw_text
+            candidate_data = _quotation_candidate(document_text, authority.text)
+            if candidate_data is None:
+                candidate_data = await generate_review_candidate(
+                    document_text=document_text,
+                    citation_details=build_citation_details(parsed),
+                    authority_text=authority.text,
+                )
 
-        # --- Catch citation-shaped text the regex missed (anti-fabrication net) ---
-        orphans = await verify_document_text(document.text_content, known_citation_texts)
-        for orphan in orphans:
-            orphan_status = "error"
-            orphan_confidence = 30
-            if orphan.status == "verified":
-                orphan_status = "warning"  # real case our regex missed — flag for review
-                orphan_confidence = 70
-            elif orphan.status == "not_found":
-                orphan_status = "error"
-                orphan_confidence = 10
-            elif orphan.status == "invalid_reporter":
-                orphan_status = "error"
-                orphan_confidence = 5
-            elif orphan.status == "ambiguous":
-                orphan_status = "warning"
-                orphan_confidence = 50
+            # Reject any generated evidence that cannot be found in the retrieved opinion.
+            if candidate_data and quote_appears_in_authority(candidate_data["supporting_quote"], authority.text):
+                db.add(ReviewCandidate(
+                    id=f"rc_{uuid.uuid4().hex}",
+                    document_id=document_id,
+                    citation_id=citation_id,
+                    category=candidate_data["category"],
+                    document_text=document_text.strip()[:3000],
+                    concern=candidate_data["concern"],
+                    explanation=candidate_data["explanation"],
+                    supporting_quote=candidate_data["supporting_quote"],
+                    authority_name=authority.name,
+                    source_url=authority.source_url,
+                    source_page=str(parsed.pin_cite) if parsed.pin_cite else None,
+                    source_paragraph=None,
+                    confidence=candidate_data["confidence"],
+                    suggested_action=candidate_data["suggested_action"],
+                    status="pending",
+                ))
 
-            # Build existence details for orphan
-            orphan_existence_details = None
-            if orphan.cluster is not None:
-                oc = orphan.cluster
-                ocite = oc.get("citations", [{}])[0] if oc.get("citations") else {}
-                orphan_existence_details = {
-                    "case_name": oc.get("case_name"),
-                    "volume": ocite.get("volume"),
-                    "reporter": ocite.get("reporter"),
-                    "page": ocite.get("page"),
-                    "absolute_url": oc.get("absolute_url"),
-                }
-
-            orphan_citation_id = f"cit_orphan_{document_id[:8]}_{len(citation_responses)}"
-            db.add(Citation(
-                id=orphan_citation_id,
-                document_id=document_id,
-                raw_text=orphan.raw_text,
-                case_name=orphan.case_name,
-                reporter=None,
-                volume=None,
-                page=None,
-                year=None,
-                court=None,
-                formatted=orphan.raw_text,
-                formatting_issues=json.dumps([
-                    "citation not matched by local parser — found by CourtListener Eyecite"
-                ]),
-                confidence=orphan_confidence,
-                excerpt=orphan.raw_text[:500] if orphan.raw_text else None,
-                argument_context=None,
-                status=orphan_status,
-                support_level=None,
-                support_confidence=None,
-                support_explanation=None,
-                existence_status=orphan.status,
-                existence_details=json.dumps(orphan_existence_details) if orphan_existence_details else None,
-            ))
-
-            citation_responses.append(CitationResponse(
-                id=orphan_citation_id,
-                raw_text=orphan.raw_text,
-                case_name=orphan.case_name,
-                reporter=None,
-                volume=None,
-                page=None,
-                year=None,
-                court=None,
-                formatted=orphan.raw_text,
-                formatting_issues=[
-                    "citation not matched by local parser — found by CourtListener Eyecite"
-                ],
-                confidence=orphan_confidence,
-                excerpt=orphan.raw_text[:500] if orphan.raw_text else None,
-                argument_context=None,
-                status=orphan_status,
-                support_level=None,
-                support_confidence=None,
-                support_explanation=None,
-                support_check=None,
-                existence_status=orphan.status,
-                existence_details=orphan_existence_details,
-            ))
-
-        # Update document status
         document.status = "complete"
         db.commit()
-
-        # Calculate stats
-        verified = sum(1 for c in citation_responses if c.status == "verified")
-        warnings = sum(1 for c in citation_responses if c.status == "warning")
-        errors = sum(1 for c in citation_responses if c.status == "error")
-
-        # Validity score: average of formatting confidence across all citations
-        validity_score = int(sum(c.confidence for c in citation_responses) / len(citation_responses)) if citation_responses else 0
-
-        # Support score: average of LLM support confidence
-        support_score = int(sum(support_confidences) / len(support_confidences)) if support_confidences else 0
-
-        # Overall score: 50% validity + 50% support
-        overall_score = int((validity_score + support_score) / 2)
-
-        # Supported / unsupported counts
-        supported_citations = sum(1 for c in citation_responses if c.support_level == "supported")
-        unsupported_citations = sum(
-            1 for c in citation_responses
-            if c.support_level in ("weak", "misleading")
-        )
-
-        return AnalysisResponse(
-            document_id=document_id,
-            total_citations=len(citation_responses),
-            verified=verified,
-            warnings=warnings,
-            errors=errors,
-            validity_score=validity_score,
-            support_score=support_score,
-            overall_score=overall_score,
-            supported_citations=supported_citations,
-            unsupported_citations=unsupported_citations,
-            citations=citation_responses,
-        )
-
-    except Exception as e:
-        import traceback
-        tb = traceback.format_exc()
-        logger.error("Document analysis failed for %s:\n%s", document_id, tb)
-        try:
+        return _build_analysis(document, db)
+    except Exception:
+        logger.exception("Document review failed for %s", document_id)
+        db.rollback()
+        document = db.query(Document).filter(Document.id == document_id).first()
+        if document:
             document.status = "error"
             db.commit()
-        except Exception:
-            try:
-                db.rollback()
-            except Exception:
-                pass
-        raise HTTPException(status_code=500, detail="Analysis failed. Please try again or contact support.")
+        raise HTTPException(status_code=500, detail="Review failed. Please try again or contact support.")
 
 
 @router.delete("/{document_id}")
 async def delete_document(document_id: str, db: Session = Depends(get_db)):
-    """Delete a document and its citations."""
-    document = db.query(Document).filter(Document.id == document_id).first()
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-
-    # Delete associated citations
+    document = _get_document(document_id, db)
+    db.query(ReviewCandidate).filter(ReviewCandidate.document_id == document_id).delete()
     db.query(Citation).filter(Citation.document_id == document_id).delete()
-
-    # Delete file from disk
     if os.path.exists(document.storage_path):
         os.remove(document.storage_path)
-
     db.delete(document)
     db.commit()
     return {"message": "Document deleted successfully"}
@@ -424,115 +203,91 @@ async def delete_document(document_id: str, db: Session = Depends(get_db)):
 @router.get("/{document_id}/export")
 async def export_report(
     document_id: str,
-    format: str = Query("markdown", description="Export format: markdown or json"),
+    format: str = Query("markdown", pattern="^(markdown|json)$"),
     db: Session = Depends(get_db),
 ):
-    """Export citation analysis as a report (Markdown or JSON)."""
-    document = db.query(Document).filter(Document.id == document_id).first()
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-
+    document = _get_document(document_id, db)
     if document.status != "complete":
-        raise HTTPException(status_code=400, detail="Document has not been analyzed yet")
-
-    # Build analysis response
-    doc_response = _document_to_response(document, db)
-    if not doc_response.citations:
-        raise HTTPException(status_code=400, detail="No citations found in document")
-
-    verified = sum(1 for c in doc_response.citations if c.status == "verified")
-    warnings = sum(1 for c in doc_response.citations if c.status == "warning")
-    errors = sum(1 for c in doc_response.citations if c.status == "error")
-
-    # Validity score: average formatting confidence
-    validity_score = int(sum(c.confidence for c in doc_response.citations) / len(doc_response.citations)) if doc_response.citations else 0
-
-    # Support score: average LLM support confidence (exclude None)
-    support_confs = [c.support_confidence for c in doc_response.citations if c.support_confidence is not None]
-    support_score = int(sum(support_confs) / len(support_confs)) if support_confs else 0
-
-    # Overall: 50/50 blend
-    overall_score = int((validity_score + support_score) / 2)
-
-    # Supported/unsupported counts
-    supported_citations = sum(1 for c in doc_response.citations if c.support_level == "supported")
-    unsupported_citations = sum(
-        1 for c in doc_response.citations
-        if c.support_level in ("weak", "misleading")
-    )
-
-    analysis = AnalysisResponse(
-        document_id=document_id,
-        total_citations=len(doc_response.citations),
-        verified=verified,
-        warnings=warnings,
-        errors=errors,
-        validity_score=validity_score,
-        support_score=support_score,
-        overall_score=overall_score,
-        supported_citations=supported_citations,
-        unsupported_citations=unsupported_citations,
-        citations=doc_response.citations,
-    )
-
+        raise HTTPException(status_code=400, detail="This document has not completed review.")
+    analysis = _build_analysis(document, db)
     if format == "json":
-        content = generate_json_report(analysis, document.name)
-        media_type = "application/json"
-        filename = f"{document.name.rsplit('.', 1)[0]}_report.json"
+        content, media_type, extension = generate_json_report(analysis, document.name), "application/json", "json"
     else:
-        content = generate_markdown_report(analysis, document.name)
-        media_type = "text/markdown"
-        filename = f"{document.name.rsplit('.', 1)[0]}_report.md"
-
+        content, media_type, extension = generate_markdown_report(analysis, document.name), "text/markdown", "md"
+    base_name = document.name.rsplit(".", 1)[0]
     return FastAPIResponse(
         content=content,
         media_type=media_type,
-        headers={"Content-Disposition": f"attachment; filename={filename}"},
+        headers={"Content-Disposition": f'attachment; filename="{base_name}_review.{extension}"'},
+    )
+
+
+def _quotation_candidate(document_text: str, authority_text: str):
+    for quotation in quotations_in_context(document_text):
+        if not quote_appears_in_authority(quotation, authority_text):
+            evidence = best_evidence_sentence(authority_text, quotation)
+            return {
+                "category": "Quotation Verification",
+                "concern": "This quotation may not appear verbatim in the retrieved authority.",
+                "explanation": "Cite.ly could not locate the document's quoted language in the retrieved opinion text and found a related passage for comparison.",
+                "supporting_quote": evidence,
+                "confidence": 82,
+                "suggested_action": "Compare the quotation with the full opinion and confirm the pinpoint reference before relying on it.",
+            }
+    return None
+
+
+def _get_document(document_id: str, db: Session) -> Document:
+    document = db.query(Document).filter(Document.id == document_id).first()
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return document
+
+
+def _existence_details(cluster: dict | None, authority_retrieved: bool) -> dict | None:
+    if not cluster:
+        return None
+    citation = (cluster.get("citations") or [{}])[0]
+    return {
+        "case_name": cluster.get("case_name"),
+        "case_name_short": cluster.get("case_name_short"),
+        "docket_number": cluster.get("docket_id"),
+        "date_decision": cluster.get("date_filed"),
+        "volume": citation.get("volume"),
+        "reporter": citation.get("reporter"),
+        "page": citation.get("page"),
+        "court": cluster.get("court"),
+        "absolute_url": cluster.get("absolute_url"),
+        "authority_retrieved": authority_retrieved,
+    }
+
+
+def _citation_response(citation: Citation) -> CitationResponse:
+    return CitationResponse(
+        id=citation.id,
+        raw_text=citation.raw_text,
+        case_name=citation.case_name,
+        reporter=citation.reporter,
+        volume=citation.volume,
+        page=citation.page,
+        year=citation.year,
+        court=citation.court,
+        formatted=citation.formatted,
+        formatting_issues=json.loads(citation.formatting_issues or "[]"),
+        confidence=citation.confidence,
+        excerpt=citation.excerpt,
+        argument_context=citation.argument_context,
+        status=citation.status,
+        support_level=citation.support_level,
+        support_confidence=citation.support_confidence,
+        support_explanation=citation.support_explanation,
+        existence_status=citation.existence_status,
+        existence_details=json.loads(citation.existence_details) if citation.existence_details else None,
     )
 
 
 def _document_to_response(document: Document, db: Session) -> DocumentResponse:
-    """Convert a Document model to a DocumentResponse."""
-    citations = (
-        db.query(Citation)
-        .filter(Citation.document_id == document.id)
-        .order_by(Citation.id)
-        .all()
-    )
-
-    citation_responses = []
-    for cit in citations:
-        support_check = None
-        if cit.support_level:
-            support_check = SupportCheckResult(
-                support_level=cit.support_level,
-                confidence=cit.support_confidence or 0,
-                explanation=cit.support_explanation or "",
-            )
-
-        citation_responses.append(CitationResponse(
-            id=cit.id,
-            raw_text=cit.raw_text,
-            case_name=cit.case_name,
-            reporter=cit.reporter,
-            volume=cit.volume,
-            page=cit.page,
-            year=cit.year,
-            court=cit.court,
-            formatted=cit.formatted,
-            formatting_issues=json.loads(cit.formatting_issues),
-            confidence=cit.confidence,
-            excerpt=cit.excerpt,
-            argument_context=cit.argument_context,
-            status=cit.status,
-            support_level=cit.support_level,
-            support_confidence=cit.support_confidence,
-            support_explanation=cit.support_explanation,
-            support_check=support_check,
-            existence_status=cit.existence_status,
-            existence_details=json.loads(cit.existence_details) if cit.existence_details else None,
-        ))
-
+    citations = db.query(Citation).filter(Citation.document_id == document.id).order_by(Citation.id).all()
     return DocumentResponse(
         id=document.id,
         name=document.name,
@@ -540,5 +295,55 @@ def _document_to_response(document: Document, db: Session) -> DocumentResponse:
         type=document.file_type,
         upload_date=document.upload_date,
         status=document.status,
-        citations=citation_responses if citation_responses else None,
+        citations=[_citation_response(citation) for citation in citations] or None,
+    )
+
+
+def _build_analysis(document: Document, db: Session) -> AnalysisResponse:
+    citations = db.query(Citation).filter(Citation.document_id == document.id).order_by(Citation.id).all()
+    candidates = db.query(ReviewCandidate).filter(ReviewCandidate.document_id == document.id).order_by(ReviewCandidate.confidence.desc()).all()
+    authority_count = sum(
+        1
+        for citation in citations
+        if citation.existence_details and json.loads(citation.existence_details).get("authority_retrieved")
+    )
+    category_counts: dict[str, int] = {}
+    for candidate in candidates:
+        category_counts[candidate.category] = category_counts.get(candidate.category, 0) + 1
+
+    case_citation_count = sum(
+        1 for citation in citations if citation.reporter and citation.volume and citation.page
+    )
+    coverage = authority_count / case_citation_count if case_citation_count else 0
+    if coverage >= 0.9 and settings.LLM_API_KEY.strip():
+        review_confidence = "High"
+    elif coverage >= 0.5 and settings.LLM_API_KEY.strip():
+        review_confidence = "Medium"
+    elif authority_count:
+        review_confidence = "Limited"
+    else:
+        review_confidence = "Not available"
+
+    if not settings.COURTLISTENER_API_TOKEN.strip():
+        authority_status = "Add a CourtListener token to retrieve and compare cited authorities. Document extraction is complete."
+    elif not authority_count:
+        authority_status = "No cited authority text was retrieved; no evidence-based suggestions were generated."
+    elif not settings.LLM_API_KEY.strip():
+        authority_status = "Authority text was retrieved. Quotation verification ran; add an LLM key for broader evidence comparisons."
+    else:
+        authority_status = f"Evidence-backed review completed for {authority_count} retrieved authorities."
+
+    return AnalysisResponse(
+        document_id=document.id,
+        document_name=document.name,
+        review_confidence=review_confidence,
+        citations_reviewed=len(citations),
+        authorities_retrieved=authority_count,
+        review_candidates=len(candidates),
+        category_counts=category_counts,
+        estimated_minutes_saved=round(len(citations) * 0.8 + len(candidates) * 4),
+        extraction_summary=extract_document_structure(document.text_content or "", len(citations)),
+        authority_review_status=authority_status,
+        candidates=[ReviewCandidateResponse.model_validate(candidate) for candidate in candidates],
+        citations=[_citation_response(citation) for citation in citations],
     )

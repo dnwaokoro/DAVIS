@@ -59,7 +59,7 @@ const DocumentUploader: React.FC<DocumentUploaderProps> = ({ onUpload, processin
             type="file"
             className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
             onChange={handleChange}
-            accept=".pdf,.doc,.docx,.txt"
+            accept=".pdf,.docx,.txt"
             disabled={processing}
           />
 

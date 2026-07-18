@@ -45,6 +45,35 @@ class Citation(Base):
     existence_details = Column(Text, nullable=True)  # JSON: matched case data from CourtListener
 
 
+class ReviewCandidate(Base):
+    """A traceable suggestion for human review, never an automated conclusion."""
+
+    __tablename__ = "review_candidates"
+
+    id = Column(String, primary_key=True, index=True)
+    document_id = Column(String, ForeignKey("documents.id"), nullable=False, index=True)
+    citation_id = Column(String, ForeignKey("citations.id"), nullable=True, index=True)
+    category = Column(String, nullable=False)
+    document_text = Column(Text, nullable=False)
+    concern = Column(Text, nullable=False)
+    explanation = Column(Text, nullable=False)
+    supporting_quote = Column(Text, nullable=False)
+    authority_name = Column(String, nullable=False)
+    source_url = Column(String, nullable=True)
+    source_page = Column(String, nullable=True)
+    source_paragraph = Column(String, nullable=True)
+    confidence = Column(Integer, nullable=False)
+    suggested_action = Column(Text, nullable=False)
+    status = Column(String, nullable=False, default="pending")
+    reviewer_note = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
 class KnowledgeEntry(Base):
     __tablename__ = "knowledge_entries"
 

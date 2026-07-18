@@ -1,34 +1,54 @@
-// Shared types for SoundCite
-export interface Citation {
+export type ReviewCategory =
+  | 'Citation Support'
+  | 'Parenthetical Accuracy'
+  | 'Quotation Verification'
+  | 'Argument Support'
+  | 'Missing Authority'
+  | 'Logical Gap'
+  | 'Possible Overstatement'
+  | 'Possible Mischaracterization';
+
+export type ReviewStatus = 'pending' | 'accepted' | 'dismissed' | 'team_review';
+
+export interface ReviewCandidate {
   id: string;
-  rawText: string;
-  caseName: string;
-  reporter?: string;
-  volume?: number;
-  page?: number;
-  year?: number;
-  court?: string;
-  formatted: string;
-  formattingIssues: string[];
-  confidence: number; // 0-100, how well the cited authority supports the argument
-  excerpt?: string;
-  argumentContext?: string;
-  status: 'verified' | 'warning' | 'error' | 'unknown';
-  supportLevel?: 'supported' | 'weak' | 'misleading';
-  supportConfidence?: number;
-  supportExplanation?: string;
-  existenceStatus?: 'verified' | 'not_found' | 'invalid_reporter' | 'ambiguous' | 'unable_to_verify' | 'skipped';
-  existenceDetails?: {
-    caseName?: string;
-    caseNameShort?: string;
-    docketNumber?: string;
-    dateDecision?: string;
-    volume?: number;
-    reporter?: string;
-    page?: number;
-    court?: string;
-    absoluteUrl?: string;
-  };
+  citationId?: string;
+  category: ReviewCategory;
+  documentText: string;
+  concern: string;
+  explanation: string;
+  supportingQuote: string;
+  authorityName: string;
+  sourceUrl?: string;
+  sourcePage?: string;
+  sourceParagraph?: string;
+  confidence: number;
+  suggestedAction: string;
+  status: ReviewStatus;
+  reviewerNote?: string;
+}
+
+export interface ExtractionSummary {
+  citations: number;
+  quotations: number;
+  parentheticals: number;
+  legalPropositions: number;
+  headings: number;
+  footnotes: number;
+}
+
+export interface AnalysisResult {
+  documentId: string;
+  documentName: string;
+  reviewConfidence: string;
+  citationsReviewed: number;
+  authoritiesRetrieved: number;
+  reviewCandidates: number;
+  categoryCounts: Record<string, number>;
+  estimatedMinutesSaved: number;
+  extractionSummary: ExtractionSummary;
+  authorityReviewStatus: string;
+  candidates: ReviewCandidate[];
 }
 
 export interface KnowledgeEntry {
@@ -47,7 +67,6 @@ export interface UploadedDocument {
   type: string;
   uploadDate: string;
   status: 'uploaded' | 'processing' | 'complete' | 'error';
-  citations?: Citation[];
 }
 
 export type PageRoute = 'home' | 'review' | 'knowledge';

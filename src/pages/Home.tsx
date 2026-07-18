@@ -44,6 +44,14 @@ const Home: React.FC = () => {
     <div className="bg-[#fbfaf8] text-brand-dark">
       <section className="relative min-h-[820px] overflow-hidden border-b border-stone-200 px-6 pb-20 pt-36">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_30%,rgba(180,134,72,0.13),transparent_34%)]" />
+        <div className="pointer-events-none absolute bottom-0 right-[-24%] h-[55%] opacity-20 sm:right-[-10%] lg:left-[68%] lg:right-auto lg:h-[86%] lg:-translate-x-1/2 lg:opacity-75">
+          <img
+            src="/justicee.png"
+            alt=""
+            aria-hidden="true"
+            className="h-full w-auto object-contain object-bottom drop-shadow-[0_25px_35px_rgba(83,58,24,0.18)]"
+          />
+        </div>
         <div className="relative z-10 mx-auto grid max-w-7xl items-center gap-14 lg:grid-cols-[1.15fr_0.85fr]">
           <div className="max-w-3xl">
             <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-amber-200 bg-white/80 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-brand-gold shadow-sm">
@@ -68,7 +76,7 @@ const Home: React.FC = () => {
 
           <div className="relative mx-auto w-full max-w-lg pt-6">
             <div className="absolute -inset-10 rounded-full bg-brand-gold/10 blur-3xl" />
-            <div className="relative overflow-hidden rounded-[2rem] border border-white/80 bg-white/80 p-6 shadow-2xl shadow-stone-300/40 backdrop-blur">
+            <div className="relative overflow-hidden rounded-[2rem] border border-white/80 bg-white/95 p-6 shadow-2xl shadow-stone-300/40 backdrop-blur">
               <div className="mb-5 flex items-center justify-between border-b border-stone-100 pb-4">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-gold">Cite.ly engine</p>

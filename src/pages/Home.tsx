@@ -18,7 +18,7 @@ const Home: React.FC = () => {
       number: '01',
       icon: Upload,
       title: 'Upload legal writing',
-      text: 'Briefs, motions, memoranda, law review articles, and judicial opinion drafts in PDF, DOCX, or TXT.',
+      text: 'Use a public, synthetic, or adequately redacted brief or memorandum in PDF, DOCX, or TXT.',
     },
     {
       number: '02',
@@ -55,7 +55,7 @@ const Home: React.FC = () => {
         <div className="relative z-10 mx-auto grid max-w-7xl items-center gap-14 lg:grid-cols-[1.15fr_0.85fr]">
           <div className="max-w-3xl">
             <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-amber-200 bg-white/80 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-brand-gold shadow-sm">
-              <ShieldCheck className="h-3.5 w-3.5" /> AI-assisted review · Human-controlled judgment
+              <ShieldCheck className="h-3.5 w-3.5" /> Summer research prototype · Human-controlled judgment
             </div>
             <h1 className="font-serif text-5xl font-medium leading-[1.03] tracking-[-0.035em] sm:text-6xl lg:text-7xl">
               Know where your legal writing deserves a <span className="italic text-brand-gold">closer look.</span>
@@ -71,7 +71,7 @@ const Home: React.FC = () => {
                 See how it works
               </a>
             </div>
-            <p className="mt-5 text-xs text-stone-400">Nothing is automatically changed. SoundCite suggests where a human reviewer may want to look first.</p>
+            <p className="mt-5 text-xs text-stone-400">Nothing is automatically changed. Prototype uploads are limited to public, synthetic, or adequately redacted documents.</p>
           </div>
 
           <div className="relative mx-auto w-full max-w-lg pt-6">
@@ -134,10 +134,10 @@ const Home: React.FC = () => {
           </div>
           <div className="grid gap-3">
             {[
-              'Potential citation and argument support questions',
-              'Parenthetical and quotation verification',
-              'Possible overstatement or mischaracterization',
-              'Missing authority and logical gaps',
+              'Citation support comparisons',
+              'Parenthetical accuracy review',
+              'Quotation verification',
+              'Visible source coverage and human decisions',
             ].map((item) => (
               <div key={item} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 px-5 py-4 text-stone-300">
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-gold/15"><Check className="h-3.5 w-3.5 text-brand-gold" /></span>

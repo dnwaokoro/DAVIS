@@ -129,12 +129,15 @@ class AnalysisResponse(BaseModel):
     document_name: str
     review_confidence: str
     citations_reviewed: int
+    case_authorities_detected: int
     authorities_retrieved: int
+    authority_coverage_percent: int
     review_candidates: int
     category_counts: Dict[str, int]
-    estimated_minutes_saved: int
+    candidate_status_counts: Dict[str, int]
     extraction_summary: ExtractionSummary
     authority_review_status: str
+    scope_notice: str
     candidates: List[ReviewCandidateResponse]
     citations: List[CitationResponse]
 

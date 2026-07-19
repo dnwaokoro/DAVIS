@@ -10,6 +10,26 @@ it was flagged, a quotation verified against the retrieved authority, confidence
 and a suggested human review step. Reviewers can accept, dismiss, annotate, or
 mark a candidate for team review.
 
+## Summer research prototype scope
+
+This repository is intentionally scoped for a DAVIS AI Summer Bridges prototype,
+not production legal work. It currently focuses on public or adequately redacted
+U.S. briefs and memoranda that cite published judicial opinions. Cite.ly surfaces
+only three Review Candidate types:
+
+- Citation Support
+- Parenthetical Accuracy
+- Quotation Verification
+
+The prototype reports how many supported case authorities were detected, how many
+source texts were retrieved, and the resulting evidence-coverage percentage. It
+does not claim to find missing or stronger authority, assess an entire argument,
+provide citator treatment, guarantee completeness, or estimate time saved.
+
+Do not upload confidential, privileged, sealed, or active client documents. The
+upload API requires an explicit confirmation that a document is public, synthetic,
+or adequately redacted.
+
 ## Repository layout
 
 ```text
@@ -69,3 +89,11 @@ cd backend
 
 Generated databases, uploads, dependencies, caches, build output, and local
 environment files are ignored by Git.
+
+## Suggested program evaluation
+
+Use a small set of public or instructor-created documents with findings reviewed
+by a legal instructor or licensed attorney. Export each completed review and
+record candidate disposition (accepted, dismissed, team review, or pending),
+evidence coverage, unsupported findings, and missed known issues. Treat the
+results as prototype evidence, not a claim of legal accuracy or market readiness.

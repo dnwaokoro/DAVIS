@@ -1,12 +1,7 @@
 export type ReviewCategory =
   | 'Citation Support'
   | 'Parenthetical Accuracy'
-  | 'Quotation Verification'
-  | 'Argument Support'
-  | 'Missing Authority'
-  | 'Logical Gap'
-  | 'Possible Overstatement'
-  | 'Possible Mischaracterization';
+  | 'Quotation Verification';
 
 export type ReviewStatus = 'pending' | 'accepted' | 'dismissed' | 'team_review';
 
@@ -42,12 +37,15 @@ export interface AnalysisResult {
   documentName: string;
   reviewConfidence: string;
   citationsReviewed: number;
+  caseAuthoritiesDetected: number;
   authoritiesRetrieved: number;
+  authorityCoveragePercent: number;
   reviewCandidates: number;
   categoryCounts: Record<string, number>;
-  estimatedMinutesSaved: number;
+  candidateStatusCounts: Record<ReviewStatus, number>;
   extractionSummary: ExtractionSummary;
   authorityReviewStatus: string;
+  scopeNotice: string;
   candidates: ReviewCandidate[];
 }
 

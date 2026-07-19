@@ -1,7 +1,11 @@
 import asyncio
 import unittest
+from io import BytesIO
 from unittest.mock import patch
 
+from fastapi import HTTPException, UploadFile
+
+from app.routers.documents import upload_document
 from app.schemas import AnalysisResponse, ExtractionSummary, ReviewCandidateResponse
 from app.services.authority_retriever import quote_appears_in_authority
 from app.services.document_structure import extract_document_structure
@@ -11,10 +15,21 @@ from app.services.support_checker import (
     _relevant_authority_text,
     generate_review_candidate,
 )
-from app.utils.export import generate_markdown_report
+from app.utils.export import generate_json_report, generate_markdown_report
 
 
 class ReviewWorkflowTests(unittest.TestCase):
+    def test_upload_requires_public_or_redacted_confirmation(self):
+        upload = UploadFile(file=BytesIO(b"Synthetic legal text"), filename="synthetic.txt")
+        with self.assertRaises(HTTPException) as context:
+            asyncio.run(upload_document(
+                file=upload,
+                document_is_public_or_redacted=False,
+                db=None,
+            ))
+        self.assertEqual(context.exception.status_code, 400)
+        self.assertIn("public, synthetic, or adequately redacted", context.exception.detail)
+
     def test_document_structure_is_reported_without_legal_judgment(self):
         text = """I. ARGUMENT
 The Court held that review is required. Smith v. Jones, 123 U.S. 456 (1999).
@@ -41,7 +56,11 @@ The opinion states \"review remains a human decision\" (explaining the limit).
             authority_text="Authority text",
         )
         self.assertIn('{"candidate": null}', formatted)
-        self.assertIn("Possible Overstatement", formatted)
+        self.assertEqual(
+            ALLOWED_CATEGORIES,
+            {"Citation Support", "Parenthetical Accuracy", "Quotation Verification"},
+        )
+        self.assertNotIn("Missing Authority", formatted)
 
     def test_relevant_authority_passage_is_not_lost_to_front_truncation(self):
         authority = ("Unrelated procedural background. " * 3000) + "Automobile searches require probable cause."
@@ -83,7 +102,7 @@ The opinion states \"review remains a human decision\" (explaining the limit).
     def test_export_has_no_score_or_automated_conclusion(self):
         candidate = ReviewCandidateResponse(
             id="candidate-1",
-            category="Possible Overstatement",
+            category="Citation Support",
             document_text="The case applies to all property.",
             concern="This statement may be broader than the authority.",
             explanation="The authority discusses vehicles.",
@@ -98,12 +117,15 @@ The opinion states \"review remains a human decision\" (explaining the limit).
             document_name="brief.txt",
             review_confidence="High",
             citations_reviewed=1,
+            case_authorities_detected=1,
             authorities_retrieved=1,
+            authority_coverage_percent=100,
             review_candidates=1,
-            category_counts={"Possible Overstatement": 1},
-            estimated_minutes_saved=5,
+            category_counts={"Citation Support": 1},
+            candidate_status_counts={"pending": 1, "accepted": 0, "dismissed": 0, "team_review": 0},
             extraction_summary=ExtractionSummary(citations=1),
             authority_review_status="Evidence-backed review complete.",
+            scope_notice="Published case authorities and three prototype review types only.",
             candidates=[candidate],
             citations=[],
         )
@@ -112,6 +134,12 @@ The opinion states \"review remains a human decision\" (explaining the limit).
         self.assertNotIn("/100", report)
         self.assertIn("Review Candidate #1", report)
         self.assertIn("suggestions", report.lower())
+        self.assertIn("100% evidence coverage", report)
+        self.assertNotIn("time saved", report.lower())
+
+        json_report = generate_json_report(analysis, "brief.txt")
+        self.assertIn('"candidate_status_counts"', json_report)
+        self.assertIn('"authority_coverage_percent": 100', json_report)
 
 
 if __name__ == "__main__":

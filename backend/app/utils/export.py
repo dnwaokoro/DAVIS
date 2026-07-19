@@ -18,11 +18,16 @@ def generate_markdown_report(analysis: AnalysisResponse, document_name: str) -> 
         "",
         "## Review summary",
         "",
-        f"- Citations reviewed: {analysis.citations_reviewed}",
-        f"- Authorities retrieved: {analysis.authorities_retrieved}",
+        f"- Citations extracted: {analysis.citations_reviewed}",
+        f"- Supported case authorities detected: {analysis.case_authorities_detected}",
+        f"- Authorities retrieved: {analysis.authorities_retrieved} ({analysis.authority_coverage_percent}% evidence coverage)",
         f"- Review Candidates: {analysis.review_candidates}",
-        f"- Estimated review time saved: {_duration(analysis.estimated_minutes_saved)}",
+        f"- Awaiting review: {analysis.candidate_status_counts.get('pending', 0)}",
+        f"- Accepted: {analysis.candidate_status_counts.get('accepted', 0)}",
+        f"- Dismissed: {analysis.candidate_status_counts.get('dismissed', 0)}",
+        f"- Marked for team review: {analysis.candidate_status_counts.get('team_review', 0)}",
         f"- Authority review status: {analysis.authority_review_status}",
+        f"- Prototype scope: {analysis.scope_notice}",
         "",
         "## Review Candidates",
         "",
@@ -74,12 +79,15 @@ def generate_json_report(analysis: AnalysisResponse, document_name: str) -> str:
             "disclaimer": "Review Candidates are suggestions for human review, not legal conclusions.",
             "summary": {
                 "review_confidence": analysis.review_confidence,
-                "citations_reviewed": analysis.citations_reviewed,
+                "citations_extracted": analysis.citations_reviewed,
+                "case_authorities_detected": analysis.case_authorities_detected,
                 "authorities_retrieved": analysis.authorities_retrieved,
+                "authority_coverage_percent": analysis.authority_coverage_percent,
                 "review_candidates": analysis.review_candidates,
                 "category_counts": analysis.category_counts,
-                "estimated_minutes_saved": analysis.estimated_minutes_saved,
+                "candidate_status_counts": analysis.candidate_status_counts,
                 "authority_review_status": analysis.authority_review_status,
+                "prototype_scope": analysis.scope_notice,
                 "extraction_summary": analysis.extraction_summary.model_dump(),
             },
             "candidates": [candidate.model_dump() for candidate in analysis.candidates],
@@ -90,11 +98,6 @@ def generate_json_report(analysis: AnalysisResponse, document_name: str) -> str:
 
 def _confidence_label(confidence: int) -> str:
     return "High confidence" if confidence >= 80 else "Medium confidence" if confidence >= 60 else "Low confidence"
-
-
-def _duration(minutes: int) -> str:
-    hours, remainder = divmod(minutes, 60)
-    return f"{hours} hr {remainder} min" if hours else f"{remainder} min"
 
 
 def _locator(page: str | None, paragraph: str | None) -> str:

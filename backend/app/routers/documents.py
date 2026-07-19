@@ -6,7 +6,7 @@ import os
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response as FastAPIResponse
 from sqlalchemy.orm import Session
 
@@ -30,7 +30,7 @@ from app.services.case_verifier import verify_citations_exist
 from app.services.citation_parser import extract_citations, extract_context_window
 from app.services.document_processor import process_uploaded_file, save_uploaded_file
 from app.services.document_structure import extract_document_structure, quotations_in_context
-from app.services.support_checker import build_citation_details, generate_review_candidate
+from app.services.support_checker import ALLOWED_CATEGORIES, build_citation_details, generate_review_candidate
 from app.utils.export import generate_json_report, generate_markdown_report
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -38,8 +38,20 @@ logger = logging.getLogger(__name__)
 
 
 @router.post("/upload", response_model=DocumentResponse)
-async def upload_document(file: UploadFile = File(...), db: Session = Depends(get_db)):
+async def upload_document(
+    file: UploadFile = File(...),
+    document_is_public_or_redacted: bool = Form(False),
+    db: Session = Depends(get_db),
+):
     """Upload a brief, motion, memorandum, article, or opinion draft."""
+    if not document_is_public_or_redacted:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "This research prototype accepts only public, synthetic, or adequately redacted "
+                "documents without confidential or privileged client information."
+            ),
+        )
     allowed_types = {
         "application/pdf": "pdf",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
@@ -301,20 +313,37 @@ def _document_to_response(document: Document, db: Session) -> DocumentResponse:
 
 def _build_analysis(document: Document, db: Session) -> AnalysisResponse:
     citations = db.query(Citation).filter(Citation.document_id == document.id).order_by(Citation.id).all()
-    candidates = db.query(ReviewCandidate).filter(ReviewCandidate.document_id == document.id).order_by(ReviewCandidate.confidence.desc()).all()
+    candidates = (
+        db.query(ReviewCandidate)
+        .filter(
+            ReviewCandidate.document_id == document.id,
+            ReviewCandidate.category.in_(sorted(ALLOWED_CATEGORIES)),
+        )
+        .order_by(ReviewCandidate.confidence.desc())
+        .all()
+    )
     authority_count = sum(
         1
         for citation in citations
         if citation.existence_details and json.loads(citation.existence_details).get("authority_retrieved")
     )
     category_counts: dict[str, int] = {}
+    candidate_status_counts = {
+        "pending": 0,
+        "accepted": 0,
+        "dismissed": 0,
+        "team_review": 0,
+    }
     for candidate in candidates:
         category_counts[candidate.category] = category_counts.get(candidate.category, 0) + 1
+        if candidate.status in candidate_status_counts:
+            candidate_status_counts[candidate.status] += 1
 
     case_citation_count = sum(
         1 for citation in citations if citation.reporter and citation.volume and citation.page
     )
     coverage = authority_count / case_citation_count if case_citation_count else 0
+    coverage_percent = round(coverage * 100)
     if coverage >= 0.9 and settings.LLM_API_KEY.strip():
         review_confidence = "High"
     elif coverage >= 0.5 and settings.LLM_API_KEY.strip():
@@ -324,26 +353,34 @@ def _build_analysis(document: Document, db: Session) -> AnalysisResponse:
     else:
         review_confidence = "Not available"
 
-    if not settings.COURTLISTENER_API_TOKEN.strip():
-        authority_status = "Add a CourtListener token to retrieve and compare cited authorities. Document extraction is complete."
+    if not case_citation_count:
+        authority_status = "No supported published-case citations were detected. Document extraction is complete, but no authority comparison was run."
+    elif not settings.COURTLISTENER_API_TOKEN.strip():
+        authority_status = f"Evidence coverage: 0 of {case_citation_count} supported case authorities. Add a CourtListener token to retrieve opinion text."
     elif not authority_count:
-        authority_status = "No cited authority text was retrieved; no evidence-based suggestions were generated."
+        authority_status = f"Evidence coverage: 0 of {case_citation_count} supported case authorities. No source text was retrieved, so no evidence-based suggestions were generated."
     elif not settings.LLM_API_KEY.strip():
-        authority_status = "Authority text was retrieved. Quotation verification ran; add an LLM key for broader evidence comparisons."
+        authority_status = f"Evidence coverage: {authority_count} of {case_citation_count} supported case authorities. Quotation verification ran; add an LLM key for citation-support and parenthetical comparisons."
     else:
-        authority_status = f"Evidence-backed review completed for {authority_count} retrieved authorities."
+        authority_status = f"Evidence-backed review completed for {authority_count} of {case_citation_count} supported case authorities ({coverage_percent}% coverage)."
 
     return AnalysisResponse(
         document_id=document.id,
         document_name=document.name,
         review_confidence=review_confidence,
         citations_reviewed=len(citations),
+        case_authorities_detected=case_citation_count,
         authorities_retrieved=authority_count,
+        authority_coverage_percent=coverage_percent,
         review_candidates=len(candidates),
         category_counts=category_counts,
-        estimated_minutes_saved=round(len(citations) * 0.8 + len(candidates) * 4),
+        candidate_status_counts=candidate_status_counts,
         extraction_summary=extract_document_structure(document.text_content or "", len(citations)),
         authority_review_status=authority_status,
+        scope_notice=(
+            "Research prototype scope: published case authorities; Citation Support, "
+            "Parenthetical Accuracy, and Quotation Verification only."
+        ),
         candidates=[ReviewCandidateResponse.model_validate(candidate) for candidate in candidates],
         citations=[_citation_response(citation) for citation in citations],
     )

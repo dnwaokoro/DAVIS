@@ -15,11 +15,6 @@ ALLOWED_CATEGORIES = {
     "Citation Support",
     "Parenthetical Accuracy",
     "Quotation Verification",
-    "Argument Support",
-    "Missing Authority",
-    "Logical Gap",
-    "Possible Overstatement",
-    "Possible Mischaracterization",
 }
 
 REVIEW_PROMPT = """You assist a lawyer reviewing legal writing. You do not decide correctness.
@@ -29,6 +24,7 @@ Otherwise return:
 {{"candidate": {{"category": one of CATEGORY OPTIONS, "concern": "cautious one-sentence description using may/appears", "explanation": "plain-language reason", "supporting_quote": "verbatim quote copied from AUTHORITY TEXT", "confidence": integer 0-100, "suggested_action": "specific human review step"}}}}
 
 The supporting_quote must be copied exactly from AUTHORITY TEXT. A formatting preference alone is not a Review Candidate.
+This research prototype is limited to citation support, parenthetical accuracy, and quotation verification. Do not infer missing or stronger authority and do not evaluate an argument beyond the supplied citation and source text.
 
 CATEGORY OPTIONS:
 {categories}

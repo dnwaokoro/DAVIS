@@ -2,11 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
-  Clock3,
   Download,
   FileSearch,
   FileText,
   RefreshCw,
+  SearchCheck,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
@@ -20,12 +20,6 @@ import {
   uploadAndAnalyzeDocument,
 } from '../services/api';
 import type { AnalysisResult, ReviewStatus } from '../types';
-
-const formatDuration = (minutes: number) => {
-  const hours = Math.floor(minutes / 60);
-  const remainder = minutes % 60;
-  return hours ? `${hours}h ${remainder}m` : `${remainder}m`;
-};
 
 const Review: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -110,8 +104,11 @@ const Review: React.FC = () => {
           <p className="mb-3 text-xs font-bold uppercase tracking-[0.22em] text-brand-gold">Powered by the Cite.ly engine</p>
           <h1 className="font-serif text-4xl font-semibold tracking-tight text-brand-dark sm:text-5xl">Begin a document review</h1>
           <p className="mx-auto mb-10 mt-5 max-w-2xl leading-7 text-stone-500">
-            Upload a brief, motion, memorandum, law review article, or judicial opinion draft. SoundCite will extract its legal structure and surface evidence-backed Review Candidates for you to assess.
+            Upload a public, synthetic, or adequately redacted brief or memorandum. This research prototype compares supported published-case citations and surfaces evidence-backed Review Candidates for you to assess.
           </p>
+          <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-left text-sm leading-6 text-amber-950">
+            <span className="font-bold">Summer research prototype.</span> Use public or redacted documents only. Do not upload confidential, privileged, sealed, or active client material.
+          </div>
           <DocumentUploader onUpload={handleUpload} processing={isProcessing} />
           {isProcessing && <p className="mt-5 text-sm font-medium text-brand-gold">Cite.ly is extracting the document and retrieving cited authorities…</p>}
           {error && <p className="mt-5 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</p>}
@@ -122,10 +119,10 @@ const Review: React.FC = () => {
   }
 
   const summaryCards = [
-    { label: 'Citations reviewed', value: analysis.citationsReviewed, icon: FileText },
-    { label: 'Authorities retrieved', value: analysis.authoritiesRetrieved, icon: BookOpen },
+    { label: 'Citations extracted', value: analysis.citationsReviewed, icon: FileText },
+    { label: 'Authorities retrieved', value: `${analysis.authoritiesRetrieved}/${analysis.caseAuthoritiesDetected}`, icon: BookOpen },
     { label: 'Review Candidates', value: analysis.reviewCandidates, icon: Sparkles },
-    { label: 'Estimated time saved', value: formatDuration(analysis.estimatedMinutesSaved), icon: Clock3 },
+    { label: 'Evidence coverage', value: `${analysis.authorityCoveragePercent}%`, icon: SearchCheck },
   ];
   const extractionItems = [
     ['Citations', analysis.extractionSummary.citations],
@@ -146,7 +143,7 @@ const Review: React.FC = () => {
             <h1 className="mt-2 font-serif text-3xl font-semibold text-brand-dark sm:text-4xl">{analysis.documentName}</h1>
             <div className="mt-3 flex items-center gap-2 text-sm text-stone-600">
               <ShieldCheck className="h-4 w-4 text-emerald-700" />
-              Review confidence: <span className="font-semibold text-brand-dark">{analysis.reviewConfidence}</span>
+              Evidence review confidence: <span className="font-semibold text-brand-dark">{analysis.reviewConfidence}</span>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -160,6 +157,10 @@ const Review: React.FC = () => {
         </header>
 
         {error && <p className="mb-6 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</p>}
+
+        <p className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm leading-6 text-amber-950">
+          {analysis.scopeNotice}
+        </p>
 
         <section className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {summaryCards.map(({ label, value, icon: Icon }) => (

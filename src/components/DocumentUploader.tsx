@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Upload, FileText, X, CheckCircle, Loader2 } from 'lucide-react';
+import { Upload, FileText, X, CheckCircle, Loader2, ShieldAlert } from 'lucide-react';
 
 interface DocumentUploaderProps {
   onUpload: (file: File) => void;
@@ -9,6 +9,7 @@ interface DocumentUploaderProps {
 const DocumentUploader: React.FC<DocumentUploaderProps> = ({ onUpload, processing = false }) => {
   const [dragActive, setDragActive] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [confirmedSafeUpload, setConfirmedSafeUpload] = useState(false);
 
   const handleDrag = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -27,19 +28,22 @@ const DocumentUploader: React.FC<DocumentUploaderProps> = ({ onUpload, processin
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
       const file = e.dataTransfer.files[0];
       setSelectedFile(file);
-      onUpload(file);
+      setConfirmedSafeUpload(false);
     }
-  }, [onUpload]);
+  }, []);
 
   const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     e.preventDefault();
     if (e.target.files && e.target.files[0]) {
       setSelectedFile(e.target.files[0]);
-      onUpload(e.target.files[0]);
+      setConfirmedSafeUpload(false);
     }
-  }, [onUpload]);
+  }, []);
 
-  const removeFile = () => setSelectedFile(null);
+  const removeFile = () => {
+    setSelectedFile(null);
+    setConfirmedSafeUpload(false);
+  };
 
   return (
     <div className="w-full">
@@ -78,27 +82,56 @@ const DocumentUploader: React.FC<DocumentUploaderProps> = ({ onUpload, processin
           </div>
         </div>
       ) : (
-        <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-light">
-              <FileText className="h-5 w-5 text-brand-gold" />
+        <div className="rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-sm">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-light">
+                <FileText className="h-5 w-5 text-brand-gold" />
+              </div>
+              <div className="min-w-0 text-left">
+                <p className="truncate font-bold text-brand-dark">{selectedFile.name}</p>
+                <p className="text-xs text-gray-500">Selected for research-prototype review</p>
+              </div>
             </div>
-            <div className="text-left">
-              <p className="font-bold text-brand-dark">{selectedFile.name}</p>
-              <p className="text-xs text-gray-500">Document ready</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
             {processing ? (
               <Loader2 className="h-5 w-5 animate-spin text-brand-gold" />
             ) : (
-              <CheckCircle className="h-5 w-5 text-green-500" />
+              <button
+                type="button"
+                onClick={removeFile}
+                aria-label="Remove selected document"
+                className="rounded-lg p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-brand-dark"
+              >
+                <X className="h-4 w-4" />
+              </button>
             )}
+          </div>
+
+          <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+            <input
+              type="checkbox"
+              checked={confirmedSafeUpload}
+              onChange={(event) => setConfirmedSafeUpload(event.target.checked)}
+              disabled={processing}
+              className="mt-1 h-4 w-4 rounded border-stone-300 text-brand-gold focus:ring-brand-gold"
+            />
+            <span className="text-sm leading-6 text-stone-700">
+              I confirm this document is public, synthetic, or adequately redacted and contains no confidential or privileged client information.
+            </span>
+          </label>
+
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="flex items-center gap-2 text-xs text-stone-500">
+              <ShieldAlert className="h-4 w-4 text-amber-700" /> Do not upload active client files.
+            </p>
             <button
-              onClick={removeFile}
-              className="ml-2 rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-brand-dark transition-colors"
+              type="button"
+              onClick={() => selectedFile && onUpload(selectedFile)}
+              disabled={!confirmedSafeUpload || processing}
+              className="btn-primary justify-center px-5 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <X className="h-4 w-4" />
+              {processing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
+              {processing ? 'Reviewing document…' : 'Analyze public document'}
             </button>
           </div>
         </div>

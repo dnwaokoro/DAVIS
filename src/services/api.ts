@@ -33,10 +33,12 @@ interface ApiAnalysis {
   document_name: string;
   review_confidence: string;
   citations_reviewed: number;
+  case_authorities_detected: number;
   authorities_retrieved: number;
+  authority_coverage_percent: number;
   review_candidates: number;
   category_counts: Record<string, number>;
-  estimated_minutes_saved: number;
+  candidate_status_counts: Record<ReviewStatus, number>;
   extraction_summary: {
     citations: number;
     quotations: number;
@@ -46,6 +48,7 @@ interface ApiAnalysis {
     footnotes: number;
   };
   authority_review_status: string;
+  scope_notice: string;
   candidates: ApiCandidate[];
 }
 
@@ -107,10 +110,12 @@ function toAnalysis(analysis: ApiAnalysis): AnalysisResult {
     documentName: analysis.document_name,
     reviewConfidence: analysis.review_confidence,
     citationsReviewed: analysis.citations_reviewed,
+    caseAuthoritiesDetected: analysis.case_authorities_detected,
     authoritiesRetrieved: analysis.authorities_retrieved,
+    authorityCoveragePercent: analysis.authority_coverage_percent,
     reviewCandidates: analysis.review_candidates,
     categoryCounts: analysis.category_counts,
-    estimatedMinutesSaved: analysis.estimated_minutes_saved,
+    candidateStatusCounts: analysis.candidate_status_counts,
     extractionSummary: {
       citations: analysis.extraction_summary.citations,
       quotations: analysis.extraction_summary.quotations,
@@ -120,6 +125,7 @@ function toAnalysis(analysis: ApiAnalysis): AnalysisResult {
       footnotes: analysis.extraction_summary.footnotes,
     },
     authorityReviewStatus: analysis.authority_review_status,
+    scopeNotice: analysis.scope_notice,
     candidates: analysis.candidates.map(toCandidate),
   };
 }
@@ -131,6 +137,7 @@ async function analyzeUploadedDocument(documentId: string): Promise<AnalysisResu
 export async function uploadAndAnalyzeDocument(file: File): Promise<AnalysisResult> {
   const body = new FormData();
   body.append('file', file);
+  body.append('document_is_public_or_redacted', 'true');
   const document = await apiRequest<ApiDocument>('/api/documents/upload', { method: 'POST', body });
   return analyzeUploadedDocument(document.id);
 }

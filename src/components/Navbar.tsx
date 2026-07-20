@@ -17,10 +17,13 @@ return (
 <nav className="w-full max-w-6xl pointer-events-auto bg-white/70 backdrop-blur-xl border border-white/40 shadow-[0_8px_30px_rgb(0,0,0,0.06)] rounded-2xl transition-all duration-300">
 <div className="px-6 h-16 flex justify-between items-center">
 {/* Logo */}
-<Link to="/" className="flex items-center gap-2.5 text-brand-dark group">
-<div className="flex items-center justify-center w-8 h-8 rounded-lg border-[1.5px] border-brand-dark bg-brand-dark text-white group-hover:bg-brand-gold group-hover:border-brand-gold transition-colors">
-<span className="font-serif font-bold text-xs">SC</span>
-</div>
+<Link to="/" className="group flex items-center gap-2.5 text-brand-dark" aria-label="SoundCite home">
+<img
+src="/soundcite-logo.png"
+alt=""
+aria-hidden="true"
+className="h-9 w-9 rounded-xl object-cover shadow-sm transition-transform duration-200 group-hover:scale-105"
+/>
 <span className="font-serif font-semibold tracking-wide text-xl">SoundCite</span>
 </Link>
 

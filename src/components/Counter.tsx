@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useInView } from 'framer-motion';
 
 const Counter = ({ from, to, duration, suffix = '' }: { from: number, to: number, duration: number, suffix?: string }) => {

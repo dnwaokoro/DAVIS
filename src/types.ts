@@ -1,7 +1,8 @@
 export type ReviewCategory =
   | 'Citation Support'
   | 'Parenthetical Accuracy'
-  | 'Quotation Verification';
+  | 'Quotation Verification'
+  | 'Missing Citation';
 
 export type ReviewStatus = 'pending' | 'accepted' | 'dismissed' | 'team_review';
 

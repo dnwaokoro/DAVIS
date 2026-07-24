@@ -7,6 +7,7 @@ CourtListener returns 404 (parses but not in database) or 400 (unknown
 reporter).
 """
 import asyncio
+import re
 import logging
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
@@ -40,6 +41,10 @@ class RawCitationResult:
     citation_text: str  # normalized citation string from CourtListener (e.g. "999 F.9d 1")
     case_name: str  # extracted case name from cluster (e.g. "Smith v. Jones")
     cluster: Optional[dict] = None
+
+
+def _norm_cite(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
 
 
 async def verify_citations_exist(citations: List[ParsedCitation]) -> List[ExistenceResult]:
@@ -81,7 +86,6 @@ async def verify_citations_exist(citations: List[ParsedCitation]) -> List[Existe
     # those confuses Eyecite (which may find a different count of citations).
     # Construct clean "Case v. Party, Vol Rep. Page (Year)" strings instead.
     def _build_clean_citation(c: ParsedCitation) -> str:
-        import re
         name = re.sub(
             r"^(See|But see|Cf\.|Accord|Compare|But compare|E\.g\.)\s+",
             "",
@@ -102,26 +106,24 @@ async def verify_citations_exist(citations: List[ParsedCitation]) -> List[Existe
 
         api_results = await _query_courtlistener(batch_text)
 
-        # Match by order: Eyecite processes citations in text order,
-        # so the nth result corresponds to the nth citation we sent.
-        # NOTE: Do NOT filter by type — the CourtListener citation-lookup API
-        # returns one result per citation found (including pin cites), but since
-        # we send clean "Case, Vol Rep Page (Year)" strings, each should resolve
-        # to exactly one volume_and_page result. Filter out pin_cite/paragraph
-        # results to stay 1:1 with our input.
-        # Iterate the full results list; only advance the citation counter
-        # for items that pass the status filter. This preserves the correct
-        # 1:1 mapping even when CourtListener returns extra results (pin_cite,
-        # paragraph) that we need to skip.
-        cit_idx = 0
+        # Results are matched by normalized citation string, not by position.
+        pending: Dict[str, list] = {}
         for item in api_results:
             if item.get("status") not in (200, 404, 400, 300):
                 continue
-            case_idx = batch_start + cit_idx
-            if case_idx < len(case_citations):
-                original_idx = case_indices[case_idx]
-                results[original_idx] = _build_existence_result(item)
-                cit_idx += 1
+            keys = item.get("normalized_citations") or [item.get("citation", "")]
+            for key in keys:
+                pending.setdefault(_norm_cite(key), []).append(item)
+
+        batch_citations = case_citations[batch_start:batch_start + MAX_BATCH_SIZE]
+        for offset, parsed in enumerate(batch_citations):
+            original_idx = case_indices[batch_start + offset]
+            matches = pending.get(_norm_cite(f"{parsed.volume}{parsed.reporter}{parsed.page}"))
+            if matches:
+                results[original_idx] = _build_existence_result(matches.pop(0))
+            else:
+                logger.info("No CourtListener result matched %s %s %s",
+                            parsed.volume, parsed.reporter, parsed.page)
 
     # Mark any unmatched case citations as unable_to_verify
     for i in range(len(results)):

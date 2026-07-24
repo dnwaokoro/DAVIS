@@ -123,6 +123,14 @@ class KnowledgeEntryUpdate(BaseModel):
     is_pinned: Optional[bool] = None
 
 
+# Missing citation flag schema
+class MissingCitationFlag(BaseModel):
+    """A sentence flagged as making a legal/factual assertion without a nearby citation."""
+    text: str
+    char_start: int  # approximate character offset in the document text
+    reason: str  # LLM-generated one-sentence explanation
+
+
 # Analysis result schema
 class AnalysisResponse(BaseModel):
     document_id: str
@@ -139,7 +147,20 @@ class AnalysisResponse(BaseModel):
     authority_review_status: str
     scope_notice: str
     candidates: List[ReviewCandidateResponse]
+    missing_citations: Optional[List[MissingCitationFlag]] = None
     citations: List[CitationResponse]
+
+
+# Citation Q&A schemas
+class CitationQuestion(BaseModel):
+    """Request body for asking a question about a citation."""
+    question: str
+
+
+class CitationAnswer(BaseModel):
+    """LLM-generated answer to a citation Q&A question."""
+    answer: str
+    citation_id: str
 
 
 # Health check

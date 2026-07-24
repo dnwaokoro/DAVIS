@@ -36,7 +36,9 @@ REPORTERS = {
     "App.D.C.",
 
     # --- California ---
-    "Cal.", "Cal.App.", "Cal.App.2d", "Cal.App.3d", "Cal.App.4th",
+    "Cal.", "Cal.2d", "Cal.3d", "Cal.4th", "Cal.5th",
+    "Cal.App.", "Cal.App.2d", "Cal.App.3d", "Cal.App.4th", "Cal.App.5th",
+    "Cal.Rptr.", "Cal.Rptr.2d", "Cal.Rptr.3d",
 
     # --- Alabama ---
     "Ala.", "Ala.App.",
@@ -258,73 +260,131 @@ def _clean_case_name(value: str) -> str:
     ).strip()
 
 
-def extract_citations(text: str) -> List[ParsedCitation]:
-    """Extract legal citations from document text using regex patterns."""
-    citations: list[tuple[int, ParsedCitation]] = []
+_REPORTER_PATTERN = '|'.join(
+    re.escape(reporter) for reporter in sorted(REPORTERS, key=len, reverse=True)
+)
+_PARTY_WORD_PATTERN = r"(?:[A-Z][A-Za-z0-9&.'’\-–—]*|of|the|and|for)"
+_CASE_NAME_PATTERN = (
+    rf"(?P<case_name>{_PARTY_WORD_PATTERN}"
+    rf"(?:\s+{_PARTY_WORD_PATTERN}){{0,12}}\s+v\.\s+"
+    rf"{_PARTY_WORD_PATTERN}(?:\s+{_PARTY_WORD_PATTERN}){{0,12}})"
+)
 
-    # Pattern 1: Standard case citation: Case Name, Volume Reporter Page (Year)
-    # e.g., "Roe v. Wade, 410 U.S. 113 (1973)"
+
+def _normalize_extraction_text(value: str) -> str:
+    """Normalize PDF whitespace without changing the legal content."""
+    return re.sub(r'\s+', ' ', value.replace('\u00a0', ' ')).strip()
+
+
+def _court_from_parenthetical(parenthetical: str, year: int) -> Optional[str]:
+    court = re.sub(rf'\b{year}\b.*$', '', parenthetical).strip(' ,')
+    return court or None
+
+
+def _citation_text_and_start(match: re.Match, case_name: str) -> tuple[str, int]:
+    """Drop sentence context that a permissive case-name match may include."""
+    matched_text = match.group(0).strip()
+    case_offset = matched_text.rfind(case_name)
+    if case_offset == -1:
+        return matched_text, match.start()
+    return matched_text[case_offset:].strip(), match.start() + case_offset
+
+
+def extract_citations(text: str) -> List[ParsedCitation]:
+    """Extract full case, statutory, and rule citations from normalized text."""
+    normalized_text = _normalize_extraction_text(text)
+    citations: list[tuple[int, int, ParsedCitation]] = []
+
+    def overlaps_existing(start: int, end: int) -> bool:
+        return any(
+            start < existing_end and end > existing_start
+            for existing_start, existing_end, _ in citations
+        )
+
+    # Standard case citation, including parallel reporters and court/year
+    # parentheticals. Example: 93 N.M. 684, 604 P.2d 822 (Ct. App. 1979).
     pattern_standard = re.compile(
-        r'([A-Z][A-Za-z\.\'\-\s]+?\s+v\.\s+[A-Z][A-Za-z\.\'\-\s]+?),\s+'  # Case name
-        r'(\d+)\s+'  # Volume
-        r'(' + '|'.join(re.escape(r) for r in sorted(REPORTERS, key=len, reverse=True)) + r')\s+'  # Reporter
-        r'(\d+)'  # Page
-        r'(?:,\s+at\s+(\d+(?:\-\d+)?))?'  # Optional pin cite
-        r'\s*\((\d{4})\)'  # Year in parentheses
+        _CASE_NAME_PATTERN
+        + r'(?:\s*,\s*|\s+)(?P<volume>\d+)\s+'
+        + rf'(?P<reporter>{_REPORTER_PATTERN})\s+'
+        + r'(?P<page>\d+)'
+        + r'(?:,\s+at\s+(?P<pin>\d+(?:[-–]\d+)?))?'
+        + rf'(?:,\s+\d+\s+(?:{_REPORTER_PATTERN})\s+\d+)*'
+        + r'\s*\((?P<parenthetical>[^()]*(?P<year>\d{4}))\)'
     )
 
-    for match in pattern_standard.finditer(text):
-        case_name = _clean_case_name(match.group(1))
-        raw_text = f"{case_name}, {match.group(2)} {match.group(3)} {match.group(4)}"
-        if match.group(5):
-            raw_text += f", at {match.group(5)}"
-        raw_text += f" ({match.group(6)})"
-
-        citations.append((match.start(), ParsedCitation(
+    for match in pattern_standard.finditer(normalized_text):
+        case_name = _clean_case_name(match.group('case_name'))
+        year = int(match.group('year'))
+        raw_text, citation_start = _citation_text_and_start(match, case_name)
+        citations.append((citation_start, match.end(), ParsedCitation(
             raw_text=raw_text,
             case_name=case_name,
-            volume=int(match.group(2)),
-            reporter=match.group(3),
-            page=int(match.group(4)),
-            pin_cite=match.group(5),
-            year=int(match.group(6)),
+            volume=int(match.group('volume')),
+            reporter=match.group('reporter'),
+            page=int(match.group('page')),
+            pin_cite=match.group('pin'),
+            year=year,
+            court=_court_from_parenthetical(match.group('parenthetical'), year),
         )))
 
-    # Pattern 2: Case without year: Case Name, Volume Reporter Page
-    pattern_no_year = re.compile(
-        r'([A-Z][A-Za-z\.\'\-\s]+?\s+v\.\s+[A-Z][A-Za-z\.\'\-\s]+?),\s+'
-        r'(\d+)\s+'
-        r'(' + '|'.join(re.escape(r) for r in sorted(REPORTERS, key=len, reverse=True)) + r')\s+'
-        r'(\d+)'
-        r'(?:,\s+at\s+(\d+(?:\-\d+)?))?'
-        r'(?!\s*\()'  # Not followed by parentheses (year)
+    # California opinions often place the year before the official reporter.
+    # Example: Aguilar v. Atlantic Richfield Co. (2001) 25 Cal.4th 826.
+    pattern_year_first = re.compile(
+        _CASE_NAME_PATTERN
+        + r',?\s*\((?P<year>\d{4})\)\s+'
+        + r'(?P<volume>\d+)\s+'
+        + rf'(?P<reporter>{_REPORTER_PATTERN})\s+'
+        + r'(?P<page>\d+)'
+        + rf'(?:\s*\[\d+\s+(?:{_REPORTER_PATTERN})\s+\d+\])?'
     )
 
-    for match in pattern_no_year.finditer(text):
-        case_name = _clean_case_name(match.group(1))
+    for match in pattern_year_first.finditer(normalized_text):
+        case_name = _clean_case_name(match.group('case_name'))
+        raw_text, citation_start = _citation_text_and_start(match, case_name)
+        if overlaps_existing(citation_start, match.end()):
+            continue
+        citations.append((citation_start, match.end(), ParsedCitation(
+            raw_text=raw_text,
+            case_name=case_name,
+            volume=int(match.group('volume')),
+            reporter=match.group('reporter'),
+            page=int(match.group('page')),
+            year=int(match.group('year')),
+        )))
 
-        # Skip if already captured by pattern 1
-        raw = f"{case_name}, {match.group(2)} {match.group(3)} {match.group(4)}"
-        if match.group(5):
-            raw += f", at {match.group(5)}"
-        if not any(citation.raw_text.startswith(raw) for _, citation in citations):
-            citations.append((match.start(), ParsedCitation(
-                raw_text=raw,
-                case_name=case_name,
-                volume=int(match.group(2)),
-                reporter=match.group(3),
-                page=int(match.group(4)),
-                pin_cite=match.group(5),
-                year=None,
-            )))
+    # Case citations without a year, tolerating an omitted comma.
+    pattern_no_year = re.compile(
+        _CASE_NAME_PATTERN
+        + r'(?:\s*,\s*|\s+)(?P<volume>\d+)\s+'
+        + rf'(?P<reporter>{_REPORTER_PATTERN})\s+'
+        + r'(?P<page>\d+)'
+        + r'(?:,\s+at\s+(?P<pin>\d+(?:[-–]\d+)?))?'
+        + rf'(?:,\s+\d+\s+(?:{_REPORTER_PATTERN})\s+\d+)*'
+    )
+
+    for match in pattern_no_year.finditer(normalized_text):
+        case_name = _clean_case_name(match.group('case_name'))
+        raw_text, citation_start = _citation_text_and_start(match, case_name)
+        if overlaps_existing(citation_start, match.end()):
+            continue
+        citations.append((citation_start, match.end(), ParsedCitation(
+            raw_text=raw_text,
+            case_name=case_name,
+            volume=int(match.group('volume')),
+            reporter=match.group('reporter'),
+            page=int(match.group('page')),
+            pin_cite=match.group('pin'),
+            year=None,
+        )))
 
     # Pattern 3: Statutory citations (e.g., "42 U.S.C. § 1983")
     pattern_statute = re.compile(
-        r'(\d+)\s+(U\.S\.C\.)\s+§\s+([\d\w\.\(\)\-]+)'
+        r'(\d+)\s+(U\.S\.C\.)\s+(?:§|Â§)\s+([\d\w\.\(\)\-]+)'
     )
 
-    for match in pattern_statute.finditer(text):
-        citations.append((match.start(), ParsedCitation(
+    for match in pattern_statute.finditer(normalized_text):
+        citations.append((match.start(), match.end(), ParsedCitation(
             raw_text=match.group(0),
             case_name=f"{match.group(1)} U.S.C. § {match.group(3)}",
             reporter="U.S.C.",
@@ -338,8 +398,8 @@ def extract_citations(text: str) -> List[ParsedCitation]:
         r'(Fed\.\s+R\.\s+(?:Civ\.\s+P\.|Crim\.\s+P\.|Evid\.)\s+[\d\w\.\(\)\,]+)'
     )
 
-    for match in pattern_rule.finditer(text):
-        citations.append((match.start(), ParsedCitation(
+    for match in pattern_rule.finditer(normalized_text):
+        citations.append((match.start(), match.end(), ParsedCitation(
             raw_text=match.group(0),
             case_name=match.group(0),
             reporter=None,
@@ -351,7 +411,7 @@ def extract_citations(text: str) -> List[ParsedCitation]:
     # Deduplicate by raw_text
     seen = set()
     unique_citations = []
-    for _, citation in sorted(citations, key=lambda item: item[0]):
+    for _, _, citation in sorted(citations, key=lambda item: item[0]):
         if citation.raw_text not in seen:
             seen.add(citation.raw_text)
             unique_citations.append(citation)
@@ -361,14 +421,16 @@ def extract_citations(text: str) -> List[ParsedCitation]:
 
 def extract_context_window(text: str, citation_raw: str, window_chars: int = 200) -> dict:
     """Extract the surrounding text context for a citation."""
-    idx = text.find(citation_raw)
+    normalized_text = _normalize_extraction_text(text)
+    normalized_citation = _normalize_extraction_text(citation_raw)
+    idx = normalized_text.find(normalized_citation)
     if idx == -1:
         return {"excerpt": None, "argument_context": None}
 
     start = max(0, idx - window_chars)
-    end = min(len(text), idx + len(citation_raw) + window_chars)
+    end = min(len(normalized_text), idx + len(normalized_citation) + window_chars)
 
-    excerpt = text[start:end].strip()
+    excerpt = normalized_text[start:end].strip()
     # Clean up whitespace
     excerpt = re.sub(r'\s+', ' ', excerpt)
 
@@ -379,7 +441,7 @@ def extract_context_window(text: str, citation_raw: str, window_chars: int = 200
     )
     citation_sentence = None
     for s in sentences:
-        if citation_raw in s:
+        if normalized_citation in s:
             citation_sentence = s
             break
 

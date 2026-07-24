@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+from typing import List, Optional
 import uuid
 from datetime import datetime, timezone
 
@@ -18,6 +19,7 @@ from app.schemas import (
     CitationResponse,
     DocumentListResponse,
     DocumentResponse,
+    MissingCitationFlag,
     ReviewCandidateResponse,
 )
 from app.services.authority_retriever import (
@@ -30,6 +32,7 @@ from app.services.case_verifier import verify_citations_exist
 from app.services.citation_parser import extract_citations, extract_context_window
 from app.services.document_processor import process_uploaded_file, save_uploaded_file
 from app.services.document_structure import extract_document_structure, quotations_in_context
+from app.services.missing_citation_detector import detect_missing_citations
 from app.services.support_checker import ALLOWED_CATEGORIES, build_citation_details, generate_review_candidate
 from app.utils.export import generate_json_report, generate_markdown_report
 
@@ -187,9 +190,23 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
                     status="pending",
                 ))
 
+        missing_citation_flags = None
+        try:
+            detected = await detect_missing_citations(
+                document_text=document.text_content,
+                citation_raw_texts=[c.raw_text for c in parsed_citations],
+                max_checks=8,
+            )
+            missing_citation_flags = [
+                MissingCitationFlag(text=d.text, char_start=d.char_start, reason=d.reason)
+                for d in detected
+            ]
+        except Exception:
+            logger.warning("Missing-citation detection failed for %s", document_id, exc_info=True)
+
         document.status = "complete"
         db.commit()
-        return _build_analysis(document, db)
+        return _build_analysis(document, db, missing_citations=missing_citation_flags)
     except Exception:
         logger.exception("Document review failed for %s", document_id)
         db.rollback()
@@ -311,7 +328,11 @@ def _document_to_response(document: Document, db: Session) -> DocumentResponse:
     )
 
 
-def _build_analysis(document: Document, db: Session) -> AnalysisResponse:
+def _build_analysis(
+    document: Document,
+    db: Session,
+    missing_citations: Optional[List[MissingCitationFlag]] = None,
+) -> AnalysisResponse:
     citations = db.query(Citation).filter(Citation.document_id == document.id).order_by(Citation.id).all()
     candidates = (
         db.query(ReviewCandidate)
@@ -382,5 +403,6 @@ def _build_analysis(document: Document, db: Session) -> AnalysisResponse:
             "Parenthetical Accuracy, and Quotation Verification only."
         ),
         candidates=[ReviewCandidateResponse.model_validate(candidate) for candidate in candidates],
+        missing_citations=missing_citations,
         citations=[_citation_response(citation) for citation in citations],
     )

@@ -56,13 +56,11 @@ def _find_citation_spans(text: str, citation_raw_texts: List[str]) -> List[tuple
     """Return (start, end) character spans for each citation occurrence in the text."""
     spans = []
     for raw in citation_raw_texts:
-        idx = 0
-        while True:
-            pos = text.find(raw, idx)
-            if pos == -1:
-                break
-            spans.append((pos, pos + len(raw)))
-            idx = pos + 1
+        parts = re.split(r'\s+', raw.strip())
+        if not parts or not parts[0]:
+            continue
+        flexible_whitespace = r'\s+'.join(re.escape(part) for part in parts)
+        spans.extend(match.span() for match in re.finditer(flexible_whitespace, text))
     return spans
 
 
@@ -183,7 +181,7 @@ async def detect_missing_citations(
     Returns:
         List of MissingCitationFlag objects for sentences that should be cited.
     """
-    if not document_text:
+    if not document_text or not settings.LLM_API_KEY.strip():
         return []
 
     # Find sentences with no nearby citation

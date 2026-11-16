@@ -128,7 +128,11 @@ async def analyze_document(document_id: str, db: Session = Depends(get_db)):
             formatted, formatting_issues = check_bluebook_formatting(parsed)
             confidence = assess_confidence(parsed, formatting_issues)
             status = determine_status(parsed, formatting_issues, confidence)
-            context = extract_context_window(document.text_content, parsed.raw_text)
+            context = extract_context_window(
+                document.text_content,
+                parsed.raw_text,
+                citation_start=parsed.source_start,
+            )
             citation_id = f"cit_{document_id[:8]}_{index}"
 
             authority = await retrieve_authority(existence.cluster) if existence.cluster else None
